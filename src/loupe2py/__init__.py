@@ -6,4 +6,4 @@ from .anndata_io import cloupe_to_anndata
 
 __all__ = ["cloupe_to_anndata", "extract_cloupe", "UnvalidatedFormatVersionError"]
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

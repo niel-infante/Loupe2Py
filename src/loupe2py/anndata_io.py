@@ -56,6 +56,7 @@ def cloupe_to_anndata(
     outdir=None,
     keep_files=False,
     version_check=True,
+    px_per_bin=4.0,
 ):
     """Import a 10x Genomics .cloupe file into a squidpy-ready AnnData object.
 
@@ -88,6 +89,17 @@ def cloupe_to_anndata(
         proceed anyway (a warning is still printed and recorded in
         uns['cloupe_format_info']) -- you are then responsible for
         independently verifying the result before trusting it.
+    px_per_bin : float or None
+        Target tissue-image resolution, as output pixels per finest-grid
+        bin (or per nominal 10um cell for cell-segmentation-mode files).
+        Default 4.0 keeps the reconstructed image well clear of Pillow's
+        own decompression-bomb guard even on large capture areas -- full
+        native-resolution reconstruction (the only previous behavior) can
+        be multiple billion pixels and is a real crash risk, reproduced
+        directly against a real large sample. Pass None for the old, only
+        behavior: full native resolution, no resize. Ignored when
+        include_image=False. See cloupe_extract.extract_cloupe()'s own
+        docstring for the full reasoning.
 
     Returns
     -------
@@ -110,7 +122,8 @@ def cloupe_to_anndata(
         print(f"Extracting from {os.path.basename(cloupe_path)} "
               "(may take several minutes)...")
         _extract.extract_cloupe(
-            cloupe_path, outdir, include_image=include_image, version_check=version_check
+            cloupe_path, outdir, include_image=include_image, version_check=version_check,
+            px_per_bin=px_per_bin,
         )
 
         print("Building AnnData object...")
@@ -186,9 +199,11 @@ def cloupe_to_anndata(
             # load these PNGs) returns float32 [0,1]; storing uint8 here
             # would render spatial plots ~255x too bright.
             arr = np.asarray(Image.open(img_path).convert("RGB"), dtype=np.float32) / 255.0
-            # Both scalefactors are 1.0 by design (see extract.py) since only
-            # one raster is ever stored; register it under both keys so
-            # nothing defaulting to img_key="lowres" hits a KeyError.
+            # Only one raster is ever stored (see extract.py's px_per_bin);
+            # register it under both keys so nothing defaulting to
+            # img_key="lowres" hits a KeyError. Its scalefactor is no longer
+            # hardcoded -- sf["tissue_hires_scalef"]/["tissue_lowres_scalef"]
+            # reflect the real px_per_bin-driven downsample now.
             images["hires"] = arr
             images["lowres"] = arr
         elif include_image:

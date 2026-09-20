@@ -31,7 +31,7 @@ Real-data integration tests (`test_integration_visium_hd.py`, `test_integration_
 | Visium HD spatial pixel coordinates (bin-level) | `Projections` (`Spatial`) | **Partial** — same generic decode as UMAP | Recognizing `Spatial` specifically; 3rd array as `bin_size_px`; `CellSegs` fallback |
 | Visium HD array row/column (grid position) | *(barcode string)* | No | `parse_array_position()` parses it directly from the barcode string; fixes a disagreement (up to ~1,400 bins) from the earlier pixel-rounding approach |
 | Cell-segmentation spatial coordinates | `CellSegs` | **No** — section untouched by their code | Exact polygon-boundary area centroid via `CellSegs.GeoJSON` (`loupe2py` 0.2.2, pre-split); also fixed a diagonal-scrambling `Centers` layout bug (`loupe2py` 0.1.1, pre-split) |
-| Tissue image (full-resolution, stitched) | `SpatialImageTiles` | **No** — absent from shipped code | `stitch_tiles()`: tile-pyramid zoom selection, positioning/cropping, RGB normalization |
+| Tissue image (stitched, `px_per_bin`-controlled resolution) | `SpatialImageTiles` | **No** — absent from shipped code | `stitch_tiles()`: tile-pyramid zoom selection, positioning/cropping, RGB normalization; `target_image_size()` derives the target resolution from `px_per_bin` |
 | Space Ranger graph/k-means clusterings | `Clusterings` | **No** — never read by their code | `read_clusterings()`: int16 group-key decode against a groups metadata list |
 | Scale factors (spot diameter, hires/lowres, bin size) | *(derived)* | No | Derived from `bin_size_px`/microns-per-pixel/image dimensions |
 | Format-version compatibility check | header, per-section `FormatVersion` | **Partial** — fields are present, but nothing checks them | `check_format_version()` against `_TESTED_VERSIONS`, enforced by default (raises `UnvalidatedFormatVersionError`, see below) |
@@ -53,6 +53,14 @@ Re-validate against a real sample from the new version before assuming compatibi
 - **New optional `.cloupe` sections** (beyond `Matrices`/`Projections`/`CellSegs`/`Clusterings`/`Analyses`/`Runs`/`Metrics`) that a newer release might start populating.
 
 Add a new version to `_TESTED_VERSIONS` only after directly confirming exact-match concordance against that version's real paired SpaceRanger output (barcode overlap, per-barcode count values, array position, pixel coordinates) — not just that extraction runs without error.
+
+## Tissue image resolution (`px_per_bin`)
+
+`stitch_tiles()` used to always allocate its canvas at the tile pyramid's native `Dims`, regardless of which level was requested via `target_level` — coarser levels' tiles were pasted at native-level stride, so any non-default `target_level` produced a mostly-blank, spatially-wrong image (confirmed directly: SSIM ~0.01 against a correct reconstruction). This was academic while `extract_cloupe()` never passed `target_level` at all, but native-resolution-only reconstruction was itself a real crash risk on large capture areas — confirmed directly on a real 75,250×48,740 px Visium HD sample (~3.7 billion pixels): Pillow's decompression-bomb guard tripping on reload here, and (downstream) R's `png::readPNG()` hitting its 30 GB double-precision vector memory limit in `Loupe2R`.
+
+Both are now fixed by the same mechanism (`extract.py`, `cloupe_extract` 0.3.0). `stitch_tiles()` gained a `target_size` parameter: it auto-selects the coarsest available pyramid level whose own resolution still meets the request (canvas now correctly sized to *that* level, not native), then does one final Lanczos resize to the exact target — never upsampling past native on the auto-selection path. `extract_cloupe()` exposes this as `px_per_bin` (default `4.0`): target image resolution expressed as output pixels per finest-grid bin (or nominal 10µm cell for cell-segmentation mode), a physical-bin-size-relative unit chosen specifically because it bounds output size independent of how large a given sample's capture area is — a fixed fraction of native resolution does not (see `NEWS.md` for the full reasoning and the pixel-count/crash-threshold table that set the default). Pass `px_per_bin=None` for the old, only-ever behavior (full native resolution).
+
+`tissue_hires_scalef`/`tissue_lowres_scalef` in `scalefactors_json.json` are no longer hardcoded to `1.0` as a result — they now reflect the real resize ratio. Both downstream consumers already stored raw unscaled fullres coordinates and passed the scale factor through generically, confirmed to need zero logic changes.
 
 ## Future work
 

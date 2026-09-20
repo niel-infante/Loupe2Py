@@ -11,8 +11,16 @@ Usage (library):
     # to the old warn-and-proceed behavior explicitly:
     extract_cloupe("sample.cloupe", "/path/to/outdir", version_check=False)
 
+    # The tissue image (if include_image=True, the default) is reconstructed
+    # at ~4 output pixels per bin by default, not native resolution -- large
+    # capture areas can be multi-billion-pixel at native, a real crash risk
+    # both here and for downstream consumers. Pass px_per_bin=None for the
+    # old, only behavior (full native resolution); px_per_bin=<a different
+    # number> for a different fast/small vs. higher-fidelity tradeoff.
+    extract_cloupe("sample.cloupe", "/path/to/outdir", px_per_bin=None)
+
 Usage (CLI):
-    python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check]
+    python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check] [--px-per-bin=<N>|native]
 
 Outputs written to outdir:
     matrix.mtx.gz           - sparse count matrix (Market Exchange format)
@@ -131,10 +139,77 @@ def check_format_version(cloupe_obj):
 # Image reconstruction
 # ---------------------------------------------------------------------------
 
-def stitch_tiles(cloupe_obj, target_level=None):
-    """Reconstruct full tissue image from the cloupe tile pyramid.
+def target_image_size(img_dims, spot_diam, px_per_bin):
+    """Compute the (width, height) stitch_tiles() should target for a given
+    px_per_bin request, or None for native resolution (no resize).
 
-    Returns a PIL.Image, or None if no tiles are present or Pillow is missing.
+    spot_diam is the caller's already-computed effective bin size in native
+    pixels (bin_px for binned-mode files, a nominal 10um-equivalent for
+    cell-segmentation-mode files, or 1.0 as a last-resort fallback -- see
+    extract_cloupe()). px_per_bin is a continuous scale factor (how many
+    output pixels should span one bin), not a literal per-bin pixel grid --
+    native bin size is itself non-integer in pixels, and the result is one
+    uniform resize applied to the whole image, not a re-tiling snapped to
+    bin boundaries.
+
+    The max(1.0, ...) clamp below is load-bearing: without it, a
+    px_per_bin finer than the file's actual bin resolution would request an
+    UPSAMPLED, larger-than-native canvas, defeating the entire point of this
+    parameter. It's also what makes this a no-op (native resolution) for any
+    file whose native resolution is already coarser than the requested
+    px_per_bin -- e.g. a sample with spot_diam=1.72 under the default
+    px_per_bin=4 clamps straight back to native, not an upsampled 1.72/4 of
+    it.
+    """
+    if not img_dims or px_per_bin is None:
+        return None
+    downsample_factor = max(1.0, spot_diam / px_per_bin)
+    return (
+        max(1, round(img_dims[0] / downsample_factor)),
+        max(1, round(img_dims[1] / downsample_factor)),
+    )
+
+
+def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
+    """Reconstruct a tissue image from the cloupe tile pyramid.
+
+    Parameters
+    ----------
+    target_level : int, optional
+        Explicit source pyramid level to stitch from. None (default) means
+        "pick the level automatically": the highest (native) level if
+        target_size is also None, otherwise the coarsest level whose own
+        resolution is still >= target_size (so tiles are never upsampled on
+        this automatic path -- only downsampled, once, via the final resize
+        below). Passing target_level explicitly alongside target_size is a
+        fully deliberate call and may upsample.
+    target_size : (width, height), optional
+        Desired output pixel dimensions. None (default) means no resize --
+        the output is exactly the selected level's own resolution (for the
+        default target_level=None this reproduces the old, only behavior:
+        the full native image, unchanged).
+
+    Returns
+    -------
+    PIL.Image, or None if no tiles are present or Pillow is missing.
+
+    Two things used to be broken here, both fixed by the same mechanism.
+    (1) Any explicit target_level other than the default always allocated a
+    canvas at the tile set's full NATIVE Dims, then pasted that level's
+    (spatially coarser, so fewer and smaller-footprint) tiles using the
+    native level's stride -- producing a mostly-blank canvas with a small,
+    wrongly-placed patch near the origin, not a genuine downsampled
+    reconstruction. (2) The default (native-resolution, always) had no way
+    to produce anything smaller, which is a real crash risk for large
+    capture areas: Pillow's own decompression-bomb guard on reload, and (via
+    Loupe2R's png::readPNG()) R's double-precision expansion of the pixel
+    array, have both been reproduced crashing outright on a real ~3.67
+    billion pixel sample. The fix for both: size the canvas to the
+    *selected level's own* resolution (each level's tiles are already
+    correctly numbered within that level's own downsampled grid, using the
+    same TileSize/stride/overlap at every level -- only the canvas
+    allocation was ever wrong), then apply one final resize to the actual
+    requested target_size if given.
     """
     if not _HAS_PILLOW:
         print("[cloupe] Pillow not installed - skipping image extraction "
@@ -155,13 +230,40 @@ def stitch_tiles(cloupe_obj, target_level=None):
     tile_overlap = ts.get("TileOverlap", 0)
     stride = tile_size - tile_overlap
 
-    # Auto-select highest zoom level (most tiles = highest detail)
     levels = sorted({int(k.split("/")[0]) for k in tiles})
-    if target_level is None:
-        target_level = max(levels)
+    max_level = max(levels)
+
+    def level_downsample(level):
+        # Ratio of native resolution to this level's own resolution;
+        # level_downsample(max_level) == 1 (native).
+        return 2 ** (max_level - level)
+
+    resize_to = target_size
+    if target_level is not None:
+        src_level = target_level
+    elif target_size is None:
+        src_level = max_level
+    else:
+        tw, th = target_size
+        # Never upsample on this automatic path -- clamp to at least native.
+        req_downsample = max(1.0, min(img_w / tw, img_h / th))
+        eligible = [lvl for lvl in levels if level_downsample(lvl) <= req_downsample]
+        # eligible always contains max_level (its downsample is 1 <= req_downsample>=1).
+        src_level = max(eligible, key=level_downsample)  # coarsest level still >= target res
+        # Clamp the FINAL resize too, independently per axis -- level
+        # selection above only avoided upsampling the tile SOURCE; a
+        # target_size larger than native on one or both axes would still
+        # upsample at the resize step below without this. Only clamps when
+        # actually needed (tw/th already <= native passes through
+        # unchanged, so a non-square target_size still hits exactly).
+        resize_to = (min(round(tw), img_w), min(round(th), img_h))
+
+    d = level_downsample(src_level)
+    level_w = -(-img_w // d)  # ceil division
+    level_h = -(-img_h // d)
 
     level_tiles = {k: v for k, v in tiles.items()
-                   if k.startswith(f"{target_level}/")}
+                   if k.startswith(f"{src_level}/")}
 
     # Detect image mode from first tile
     first_key = sorted(level_tiles)[0]
@@ -171,7 +273,7 @@ def stitch_tiles(cloupe_obj, target_level=None):
     first_img = Image.open(io.BytesIO(first_bytes))
     mode = first_img.mode
 
-    canvas = Image.new(mode, (img_w, img_h))
+    canvas = Image.new(mode, (level_w, level_h))
 
     for tile_key, tile_info in sorted(level_tiles.items()):
         _, col_row = tile_key.split("/")
@@ -185,8 +287,8 @@ def stitch_tiles(cloupe_obj, target_level=None):
         tile_img = Image.open(io.BytesIO(tile_bytes))
 
         # Crop tile to canvas bounds (last tile may extend beyond image edge)
-        x1 = min(x0 + tile_img.width, img_w)
-        y1 = min(y0 + tile_img.height, img_h)
+        x1 = min(x0 + tile_img.width, level_w)
+        y1 = min(y0 + tile_img.height, level_h)
         tile_crop = tile_img.crop((0, 0, x1 - x0, y1 - y0))
         canvas.paste(tile_crop, (x0, y0))
 
@@ -194,7 +296,15 @@ def stitch_tiles(cloupe_obj, target_level=None):
     # palette ("P") or grayscale ("L"); force a standard 3-channel RGB image
     # so downstream consumers always get a consistent array shape regardless
     # of the source tile mode.
-    return canvas.convert("RGB")
+    canvas = canvas.convert("RGB")
+
+    if resize_to is not None and (level_w, level_h) != tuple(resize_to):
+        canvas = canvas.resize(
+            (max(1, round(resize_to[0])), max(1, round(resize_to[1]))),
+            Image.LANCZOS,
+        )
+
+    return canvas
 
 
 # ---------------------------------------------------------------------------
@@ -519,7 +629,7 @@ def exclude_synthetic_totals(feature_ids, feature_names, csr):
 # Main extraction function
 # ---------------------------------------------------------------------------
 
-def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True):
+def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, px_per_bin=4.0):
     """Extract everything from a .cloupe file into outdir.
 
     Parameters
@@ -537,6 +647,25 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True):
         (the previous default behavior): a warning is still printed and
         recorded in format_info.json, but extraction continues -- the
         caller is then responsible for independently verifying the result.
+    px_per_bin : float or None
+        Target tissue-image resolution, as output pixels per finest-grid
+        bin (or per nominal 10um cell for cell-segmentation-mode files,
+        reusing the same fallback already used for spot_diameter_fullres).
+        This is a continuous scale factor, not a literal per-bin pixel
+        grid -- native bin size is itself non-integer in pixels, and the
+        resulting downsample is one uniform resize across the whole image,
+        not a re-tiling snapped to bin boundaries. Default 4.0 keeps the
+        reconstructed image safely under both known crash thresholds
+        (Pillow's decompression-bomb guard on reload; R's double-precision
+        png::readPNG() memory expansion) even on multi-billion-pixel
+        capture areas, while still exceeding SpaceRanger's own official
+        hires-image convention (~2.33 px/bin on a real sample checked).
+        Pass None for the old, only behavior: full native resolution, no
+        resize -- real crash risk on large capture areas, opt in
+        deliberately. Ignored when include_image=False. The requested
+        resolution is never exceeded past native (silently clamped), so a
+        value finer than the file's actual bin resolution just yields the
+        native image rather than upsampling it.
 
     Returns
     -------
@@ -548,7 +677,13 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True):
     UnvalidatedFormatVersionError
         If version_check is True (the default) and the file reports a
         format version combination outside _TESTED_VERSIONS.
+    ValueError
+        If px_per_bin is not None and <= 0.
     """
+    if px_per_bin is not None and px_per_bin <= 0:
+        raise ValueError(
+            f"px_per_bin must be > 0 (or None for native resolution), got {px_per_bin}"
+        )
     import logging
     logging.getLogger().setLevel(logging.WARNING)
 
@@ -652,7 +787,6 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True):
             for bc in barcodes:
                 f.write(f"{bc},1,0,0,0.0,0.0\n")
 
-    # Scale factors -> scalefactors_json.json
     img_dims = None
     for ts in cl.index_block.get("SpatialImageTiles", []):
         img_dims = ts.get("Dims")
@@ -664,18 +798,36 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True):
         spot_diam = 10.0 / mpp  # 10 um default cell diameter for cell-seg data
     else:
         spot_diam = 1.0
-    # tissue_hires_scalef/tissue_lowres_scalef are intentionally BOTH 1.0, not
-    # values derived from a real SpaceRanger scalefactors_json.json. This
-    # package only ever extracts and stores ONE raster (the highest-zoom tile
-    # in the pyramid below), and that raster is in the same pixel space as
-    # pxl_row/pxl_col (i.e. genuinely scale 1.0). Setting tissue_lowres_scalef
-    # to a real SpaceRanger value (e.g. ~0.19) while only the hires raster
-    # exists would break default plotting that assumes lowres scaling --
-    # every spot would be mis-registered into the image's top-left corner.
-    # Do not "fix" these to look more authentic.
+
+    # Tissue image. Stitched (and, by default, downsampled) BEFORE scale
+    # factors are written below, so tissue_hires_scalef/tissue_lowres_scalef
+    # can be derived from the image actually produced, not assumed.
+    img = None
+    if include_image:
+        target_size = target_image_size(img_dims, spot_diam, px_per_bin)
+        print("[cloupe] Stitching image tiles ...", flush=True)
+        img = stitch_tiles(cl, target_size=target_size)
+        if img is None:
+            print("[cloupe] No image tiles found or Pillow unavailable", flush=True)
+
+    # Scale factors -> scalefactors_json.json
+    #
+    # tissue_hires_scalef/tissue_lowres_scalef are both set to the SAME
+    # value, computed from the actual stitched image above: this package
+    # only ever extracts and stores ONE raster, registered under both keys
+    # (still no real two-tier hires/lowres system -- that stays out of
+    # scope), so both scale factors always describe that one raster's
+    # actual relationship to the pxl_row/pxl_col (native full-res) pixel
+    # space. This used to be hardcoded to 1.0 because the one stored raster
+    # was always native resolution (genuinely scale 1.0); now that
+    # px_per_bin can make it smaller, the scale factor is computed to match
+    # whatever was actually produced -- 1.0 remains correct, and is what's
+    # written, whenever include_image=False, stitching found no tiles, or
+    # px_per_bin=None (native) was requested.
+    hires_sf = (img.size[0] / img_dims[0]) if (img is not None and img_dims) else 1.0
     sf = {
-        "tissue_hires_scalef": 1.0,
-        "tissue_lowres_scalef": 1.0,
+        "tissue_hires_scalef": hires_sf,
+        "tissue_lowres_scalef": hires_sf,
         "fiducial_diameter_fullres": spot_diam,
         "spot_diameter_fullres": spot_diam,
         "microns_per_pixel": mpp,
@@ -688,16 +840,10 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True):
     with open(os.path.join(outdir, "scalefactors_json.json"), "w") as f:
         json.dump(sf, f, indent=2)
 
-    # Tissue image
-    if include_image:
-        print("[cloupe] Stitching image tiles ...", flush=True)
-        img = stitch_tiles(cl)
-        if img is not None:
-            img.save(os.path.join(outdir, "tissue_hires_image.png"))
-            w, h = img.size
-            print(f"[cloupe] Image saved: {w}x{h} px", flush=True)
-        else:
-            print("[cloupe] No image tiles found or Pillow unavailable", flush=True)
+    if img is not None:
+        img.save(os.path.join(outdir, "tissue_hires_image.png"))
+        w, h = img.size
+        print(f"[cloupe] Image saved: {w}x{h} px", flush=True)
 
     # Non-spatial projections (UMAP, tSNE, ...)
     other_projs = [
@@ -750,8 +896,13 @@ if __name__ == "__main__":
     if len(sys.argv) < 3:
         print(
             "Usage: python -m cloupe_extract.extract <cloupe_path> <outdir> "
-            "[--no-version-check]"
+            "[--no-version-check] [--px-per-bin=<N>|native]"
         )
         sys.exit(1)
     _version_check = "--no-version-check" not in sys.argv[3:]
-    extract_cloupe(sys.argv[1], sys.argv[2], version_check=_version_check)
+    _px_per_bin = 4.0
+    for _arg in sys.argv[3:]:
+        if _arg.startswith("--px-per-bin="):
+            _val = _arg.split("=", 1)[1]
+            _px_per_bin = None if _val == "native" else float(_val)
+    extract_cloupe(sys.argv[1], sys.argv[2], version_check=_version_check, px_per_bin=_px_per_bin)

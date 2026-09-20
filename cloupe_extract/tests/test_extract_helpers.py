@@ -1,9 +1,11 @@
+import io
 import json
 import tempfile
 
 import numpy as np
 import pytest
 import scipy.sparse
+from PIL import Image
 
 import cloupe_extract.extract as extract_module
 from cloupe_extract.extract import (
@@ -15,6 +17,8 @@ from cloupe_extract.extract import (
     extract_cloupe,
     get_cellseg_projection,
     parse_array_position,
+    stitch_tiles,
+    target_image_size,
 )
 
 
@@ -417,3 +421,240 @@ def test_get_cellseg_projection_drops_unassigned_segments():
     result = get_cellseg_projection(cl)
     assert result["pxl_col"] == [10.0, 100.0]
     assert result["pxl_row"] == [1000.0, 5.0]
+
+
+# ---------------------------------------------------------------------------
+# stitch_tiles() -- level-selection + target-resolution regression tests.
+#
+# Two bugs motivated this: (1) any explicit target_level other than the
+# default always allocated a canvas at the tile set's full NATIVE Dims, then
+# pasted that (spatially coarser) level's tiles using the native level's
+# stride -- a mostly-blank canvas with a small, wrongly-placed patch, not a
+# genuine downsampled reconstruction; (2) there was no way to get anything
+# smaller than native at all, a real memory/crash risk for large capture
+# areas. Tiles below are small, real, solid-color PNGs so level-selection
+# and placement are checkable exactly by pixel color, not just image size.
+# ---------------------------------------------------------------------------
+
+class _FakeCloupeTiles:
+    """Minimal fake supporting only what stitch_tiles() touches.
+
+    tiles: {level: {(col, row): PIL.Image}} -- one small solid-color tile
+    per (level, col, row); levels need not be contiguous.
+    """
+
+    def __init__(self, dims, tile_size, tiles, tile_overlap=0):
+        self._blocks = {}
+        tile_dict = {}
+        offset = 0
+        for level, grid in tiles.items():
+            for (col, row), img in grid.items():
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                data = buf.getvalue()
+                start, end = offset, offset + len(data)
+                self._blocks[(start, end)] = data
+                tile_dict[f"{level}/{col}_{row}.png"] = {"Start": start, "End": end}
+                offset = end
+        self.index_block = {"SpatialImageTiles": [{
+            "Dims": list(dims),
+            "TileSize": tile_size,
+            "TileOverlap": tile_overlap,
+            "Tiles": tile_dict,
+        }]}
+
+    def read_block(self, start, end, as_json=False, verbose=False):
+        return self._blocks[(start, end)]
+
+
+def _solid(size, color):
+    return Image.new("RGB", size, color)
+
+
+def test_stitch_tiles_default_call_is_unchanged_native_reconstruction():
+    # Single level, target_level=None, target_size=None -- baseline: canvas
+    # sized to Dims, tile pasted at the origin.
+    cl = _FakeCloupeTiles(
+        dims=(20, 10), tile_size=20,
+        tiles={5: {(0, 0): _solid((20, 10), (255, 0, 0))}},
+    )
+    img = stitch_tiles(cl)
+    assert img.size == (20, 10)
+    assert img.getpixel((5, 5)) == (255, 0, 0)
+
+
+def test_stitch_tiles_target_level_uses_that_levels_own_resolution():
+    # Direct regression test for the documented bug: level 4 is a 2x2 grid
+    # of 10x10 tiles (level resolution 20x20, half of native), level 5 is
+    # native (40x40, one 40x40 tile). Requesting target_level=4 must return
+    # a 20x20 canvas built from level 4's own tiles -- NOT a 40x40 canvas
+    # (the old, native-Dims-regardless-of-level bug) with a wrongly-placed
+    # small patch.
+    cl = _FakeCloupeTiles(
+        dims=(40, 40), tile_size=10,
+        tiles={
+            4: {
+                (0, 0): _solid((10, 10), (255, 0, 0)),
+                (1, 0): _solid((10, 10), (0, 255, 0)),
+                (0, 1): _solid((10, 10), (0, 0, 255)),
+                (1, 1): _solid((10, 10), (255, 255, 0)),
+            },
+            5: {(0, 0): _solid((40, 40), (128, 128, 128))},
+        },
+    )
+    img = stitch_tiles(cl, target_level=4)
+    assert img.size == (20, 20)  # level 4's own resolution, not native (40,40)
+    assert img.getpixel((2, 2)) == (255, 0, 0)
+    assert img.getpixel((12, 2)) == (0, 255, 0)
+    assert img.getpixel((2, 12)) == (0, 0, 255)
+    assert img.getpixel((12, 12)) == (255, 255, 0)
+
+
+def test_stitch_tiles_target_size_autoselects_the_coarser_level():
+    # Same 2-level fixture; ask for target_size matching level 4's own
+    # resolution exactly. Must source from level 4 (cheaper: fewer, smaller
+    # tiles decoded), not decode native level 5 and resize down.
+    cl = _FakeCloupeTiles(
+        dims=(40, 40), tile_size=10,
+        tiles={
+            4: {(0, 0): _solid((10, 10), (255, 0, 0)),
+                (1, 0): _solid((10, 10), (0, 255, 0)),
+                (0, 1): _solid((10, 10), (0, 0, 255)),
+                (1, 1): _solid((10, 10), (255, 255, 0))},
+            5: {(0, 0): _solid((40, 40), (128, 128, 128))},
+        },
+    )
+    img = stitch_tiles(cl, target_size=(20, 20))
+    assert img.size == (20, 20)
+    assert img.getpixel((2, 2)) == (255, 0, 0)  # level-4 color, not the level-5 gray
+
+
+def test_stitch_tiles_falls_back_to_nearest_coarser_available_level():
+    # Sparse/non-contiguous levels {3, 4, 6} (native=6, level 5 missing).
+    # Requesting a target_size that exactly matches level 4's own
+    # resolution (20x20) must source from level 4 -- cheaper than decoding
+    # native level 6 and resizing down, and correctly NOT level 3 (10x10),
+    # which is coarser than the target and would need upsampling to reach
+    # it.
+    cl = _FakeCloupeTiles(
+        dims=(80, 80), tile_size=10,
+        tiles={
+            3: {(0, 0): _solid((10, 10), (255, 0, 0))},        # level-3 res: 10x10 (too coarse)
+            4: {(0, 0): _solid((10, 10), (0, 255, 0)),
+                (1, 0): _solid((10, 10), (0, 255, 0)),
+                (0, 1): _solid((10, 10), (0, 255, 0)),
+                (1, 1): _solid((10, 10), (0, 255, 0))},        # level-4 res: 20x20 (ideal fit)
+            6: {(0, 0): _solid((80, 80), (128, 128, 128))},    # native
+        },
+    )
+    img = stitch_tiles(cl, target_size=(20, 20))
+    assert img.size == (20, 20)
+    assert img.getpixel((10, 10)) == (0, 255, 0)  # level-4 color, not level-3 red or level-6 gray
+
+
+def test_stitch_tiles_downsample_beyond_coarsest_stored_level_still_works():
+    cl = _FakeCloupeTiles(
+        dims=(40, 40), tile_size=10,
+        tiles={
+            3: {(0, 0): _solid((10, 10), (255, 0, 0))},
+            5: {(0, 0): _solid((40, 40), (128, 128, 128))},
+        },
+    )
+    img = stitch_tiles(cl, target_size=(4, 4))
+    assert img.size == (4, 4)
+    assert img.getpixel((2, 2)) == (255, 0, 0)
+
+
+def test_stitch_tiles_never_upsamples_past_native_on_auto_path():
+    cl = _FakeCloupeTiles(
+        dims=(20, 10), tile_size=20,
+        tiles={5: {(0, 0): _solid((20, 10), (255, 0, 0))}},
+    )
+    # Request something larger than native -- must clamp to native res,
+    # not attempt to fetch a level finer than the one that exists.
+    img = stitch_tiles(cl, target_size=(200, 100))
+    assert img.size == (20, 10)
+
+
+def test_stitch_tiles_explicit_dual_params_may_upsample():
+    # target_level + target_size together is a fully deliberate power-user
+    # call -- upsampling is allowed here, unlike the automatic path above.
+    cl = _FakeCloupeTiles(
+        dims=(20, 10), tile_size=20,
+        tiles={5: {(0, 0): _solid((20, 10), (255, 0, 0))}},
+    )
+    img = stitch_tiles(cl, target_level=5, target_size=(200, 100))
+    assert img.size == (200, 100)
+
+
+def test_stitch_tiles_handles_partial_edge_tile_at_non_native_level():
+    # Level 4 is 2 tiles wide/tall at 10px stride but the level's own
+    # resolution (per Dims/downsample) is 15x15 -- the second tile in each
+    # direction is cropped, not an exact stride multiple.
+    cl = _FakeCloupeTiles(
+        dims=(30, 30), tile_size=10,
+        tiles={
+            4: {
+                (0, 0): _solid((10, 10), (255, 0, 0)),
+                (1, 0): _solid((10, 10), (0, 255, 0)),
+                (0, 1): _solid((10, 10), (0, 0, 255)),
+                (1, 1): _solid((10, 10), (255, 255, 0)),
+            },
+            5: {(0, 0): _solid((30, 30), (128, 128, 128))},
+        },
+    )
+    img = stitch_tiles(cl, target_level=4)
+    assert img.size == (15, 15)  # ceil(30/2), not a stride multiple
+    assert img.getpixel((14, 14)) == (255, 255, 0)  # corner of the cropped tile
+
+
+def test_stitch_tiles_returns_none_when_no_tiles_present():
+    cl = _FakeCloupeTiles(dims=(10, 10), tile_size=10, tiles={})
+    assert stitch_tiles(cl) is None
+
+
+# ---------------------------------------------------------------------------
+# target_image_size() -- the pure px_per_bin -> (width, height) computation
+# extract_cloupe() uses to drive stitch_tiles()'s target_size.
+# ---------------------------------------------------------------------------
+
+def test_target_image_size_none_px_per_bin_means_native():
+    assert target_image_size((1000, 500), spot_diam=29.23, px_per_bin=None) is None
+
+
+def test_target_image_size_none_img_dims_means_native():
+    assert target_image_size(None, spot_diam=29.23, px_per_bin=4.0) is None
+
+
+def test_target_image_size_default_downsamples_proportionally():
+    w, h = target_image_size((75250, 48740), spot_diam=29.229, px_per_bin=4.0)
+    # downsample_factor = 29.229/4 = 7.307; matches within rounding.
+    assert abs(w - 75250 / (29.229 / 4.0)) <= 1
+    assert abs(h - 48740 / (29.229 / 4.0)) <= 1
+    assert w < 75250 and h < 48740  # genuinely smaller than native
+
+
+def test_target_image_size_clamps_when_native_already_coarser_than_request():
+    # Real case found against this project's own checked-in regression
+    # fixture: spot_diam=1.72 (native bin already < 4 px), so px_per_bin=4
+    # must NOT upsample -- must return native size unchanged.
+    dims = (2000, 1000)
+    w, h = target_image_size(dims, spot_diam=1.72, px_per_bin=4.0)
+    assert (w, h) == dims
+
+
+def test_target_image_size_never_returns_less_than_one_pixel():
+    w, h = target_image_size((10, 10), spot_diam=29.23, px_per_bin=0.001)
+    assert w >= 1 and h >= 1
+
+
+# ---------------------------------------------------------------------------
+# extract_cloupe() -- px_per_bin validation (checked before any file I/O,
+# so no Cloupe fake is needed to exercise it)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad_value", [0, -1, -0.5])
+def test_extract_cloupe_rejects_non_positive_px_per_bin(bad_value):
+    with tempfile.TemporaryDirectory() as outdir:
+        with pytest.raises(ValueError, match="px_per_bin"):
+            extract_cloupe("does-not-exist.cloupe", outdir, px_per_bin=bad_value)

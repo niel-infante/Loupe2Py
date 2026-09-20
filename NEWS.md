@@ -1,3 +1,9 @@
+# loupe2py 0.5.0
+
+## Breaking changes
+
+- **Tissue image reconstruction no longer defaults to native resolution.** `cloupe_to_anndata()` gained `px_per_bin` (default `4.0`, passed straight through to `cloupe_extract.extract_cloupe()`): the target tissue-image resolution, expressed as output pixels per finest-grid bin, rather than always reconstructing at full native resolution. For a large real Visium HD sample, native-resolution reconstruction was a confirmed crash risk -- `Image.open()` re-loading the saved PNG (this package's own `anndata_io.py`) tripped Pillow's decompression-bomb guard. Pass `px_per_bin=None` to opt back into the old, only-ever behavior. `adata.uns['spatial'][lib]['scalefactors']['tissue_hires_scalef']`/`['tissue_lowres_scalef']` are no longer hardcoded to `1.0` -- they now reflect the real resize ratio; this package's own coordinate handling already passed the scale factor through generically, so no other logic changed. See `cloupe_extract`'s own `NEWS.md` for the underlying fix.
+
 # loupe2py 0.4.0
 
 ## Breaking changes

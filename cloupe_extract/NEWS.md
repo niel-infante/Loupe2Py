@@ -1,3 +1,14 @@
+# cloupe_extract 0.3.0
+
+## Breaking changes
+
+- **Tissue image reconstruction no longer defaults to native resolution.** `extract_cloupe()` gained `px_per_bin` (default `4.0`): the target tissue-image resolution, expressed as output pixels per finest-grid bin (or per nominal 10um cell for cell-segmentation-mode files), rather than a fixed fraction of native resolution or a hardcoded pixel count -- this keeps output size bounded by the sample's physical bin size, not by how large its capture area happens to be. For a large real Visium HD sample tested this session, unconditional native-resolution reconstruction was ~3.7 billion pixels: a confirmed crash risk both here (Pillow's decompression-bomb guard tripping on reload) and downstream in `Loupe2R` (R's `png::readPNG()` hitting its 30 GB double-precision vector memory limit). Pass `px_per_bin=None` to opt back into the old, only-ever behavior (full native resolution, no resize) -- the same code path as before, just no longer the default.
+- **`scalefactors_json.json`'s `tissue_hires_scalef`/`tissue_lowres_scalef` are no longer hardcoded to `1.0`.** They now reflect the real resize ratio whenever `px_per_bin` downsamples the image (still registered under both keys -- there remains only one stored raster, no real two-tier hires/lowres system). Both `Loupe2R::cloupe_to_seurat()` and `loupe2py`'s `cloupe_to_anndata()` already stored raw, unscaled fullres coordinates and passed the scale factor through generically, so this requires no logic changes in either downstream consumer.
+
+## Bug fixes
+
+- **Fixed `stitch_tiles(target_level=...)`: previously always allocated its canvas at the tile pyramid's native `Dims` regardless of which level was requested**, so any non-default `target_level` produced a mostly-blank, wrongly-placed image (documented as a known issue since the last release). The canvas is now sized to the selected level's own resolution. This also underlies the `px_per_bin` fix above: `stitch_tiles()` gained a `target_size` parameter that auto-selects the coarsest tile-pyramid level that still meets the requested resolution (never upsampling source tiles), then does one final resize to the exact target -- so downsampled requests also skip decoding native-resolution tiles entirely, not just the final image size.
+
 # cloupe_extract 0.2.0
 
 ## Breaking changes
