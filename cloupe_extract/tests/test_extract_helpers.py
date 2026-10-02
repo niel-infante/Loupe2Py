@@ -12,7 +12,10 @@ from cloupe_extract.extract import (
     UnvalidatedFormatVersionError,
     _cellseg_positions_from_geojson,
     _polygon_centroid,
+    _select_pyramid_level,
+    _spot_diam_from_spatial,
     check_format_version,
+    estimate_image_memory,
     exclude_synthetic_totals,
     extract_cloupe,
     get_cellseg_projection,
@@ -658,3 +661,173 @@ def test_extract_cloupe_rejects_non_positive_px_per_bin(bad_value):
     with tempfile.TemporaryDirectory() as outdir:
         with pytest.raises(ValueError, match="px_per_bin"):
             extract_cloupe("does-not-exist.cloupe", outdir, px_per_bin=bad_value)
+
+
+# ---------------------------------------------------------------------------
+# _select_pyramid_level() -- the pure level-selection logic factored out of
+# stitch_tiles() so estimate_image_memory() can predict the same canvas size
+# without decoding tiles. These mirror stitch_tiles()'s own level-selection
+# tests above (same fixtures/scenarios), just asserting on the selected
+# dimensions directly instead of round-tripping through a real PIL.Image.
+# ---------------------------------------------------------------------------
+
+def test_select_pyramid_level_default_is_native():
+    src_level, level_w, level_h, resize_to = _select_pyramid_level(
+        40, 40, levels=[4, 5]
+    )
+    assert (src_level, level_w, level_h, resize_to) == (5, 40, 40, None)
+
+
+def test_select_pyramid_level_autoselects_the_coarser_level():
+    # Same 2-level shape as the stitch_tiles() fixtures: level 4 is half
+    # native resolution (20x20 out of 40x40 native).
+    src_level, level_w, level_h, resize_to = _select_pyramid_level(
+        40, 40, levels=[4, 5], target_size=(20, 20)
+    )
+    assert (src_level, level_w, level_h) == (4, 20, 20)
+    assert resize_to == (20, 20)
+
+
+def test_select_pyramid_level_falls_back_to_nearest_coarser_available_level():
+    src_level, level_w, level_h, resize_to = _select_pyramid_level(
+        80, 80, levels=[3, 4, 6], target_size=(20, 20)
+    )
+    assert (src_level, level_w, level_h) == (4, 20, 20)
+
+
+def test_select_pyramid_level_never_upsamples_past_native_on_auto_path():
+    src_level, level_w, level_h, resize_to = _select_pyramid_level(
+        20, 10, levels=[5], target_size=(200, 100)
+    )
+    assert (level_w, level_h) == (20, 10)
+    assert resize_to == (20, 10)  # clamped, not (200, 100)
+
+
+def test_select_pyramid_level_explicit_dual_params_may_upsample():
+    src_level, level_w, level_h, resize_to = _select_pyramid_level(
+        20, 10, levels=[5], target_level=5, target_size=(200, 100)
+    )
+    assert (level_w, level_h) == (20, 10)  # canvas itself is still native
+    assert resize_to == (200, 100)  # but the requested resize is honored
+
+
+# ---------------------------------------------------------------------------
+# _spot_diam_from_spatial()
+# ---------------------------------------------------------------------------
+
+def test_spot_diam_prefers_bin_size_px():
+    assert _spot_diam_from_spatial({"bin_size_px": 29.23, "microns_per_pixel": 0.5}) == 29.23
+
+
+def test_spot_diam_falls_back_to_microns_per_pixel():
+    assert _spot_diam_from_spatial({"bin_size_px": None, "microns_per_pixel": 0.5}) == 20.0
+
+
+def test_spot_diam_falls_back_to_one_when_nothing_available():
+    assert _spot_diam_from_spatial({"bin_size_px": None, "microns_per_pixel": None}) == 1.0
+    assert _spot_diam_from_spatial(None) == 1.0
+
+
+# ---------------------------------------------------------------------------
+# estimate_image_memory() -- cheap memory-scoping estimate, no tile pixel
+# data or count-matrix values ever read.
+# ---------------------------------------------------------------------------
+
+class _FakeCloupeImageEstimate(_FakeCloupe):
+    """Fake supporting exactly what estimate_image_memory() touches: format
+    version fields, a Spatial projection (for spot_diam), and the tile
+    pyramid's index metadata -- never actual tile pixel bytes. read_block()
+    deliberately raises if called at all, since a call would mean this
+    "cheap" function accidentally decoded pixel data.
+    """
+
+    def __init__(self, img_dims, tile_levels, bin_size_px=29.23, mpp=0.5):
+        tiles = {}
+        for level in tile_levels:
+            tiles[f"{level}/0_0.png"] = {"Start": 0, "End": 1}
+        super().__init__(
+            header={"version": "9.0.0"},
+            index_block={
+                "Runs": [{"FormatVersion": "3.0.0"}],
+                "Matrices": [{"FormatVersion": "6.3.0"}],
+                "Projections": [{"Name": "Spatial", "FormatVersion": "4.1.0",
+                                  "MicronsPerPixel": mpp}],
+                "SpatialImageTiles": [{
+                    "Dims": list(img_dims),
+                    "TileSize": 10,
+                    "Tiles": tiles,
+                }],
+            },
+        )
+        self.projections = [{
+            "name": "Spatial",
+            "coordinates": [[0.0], [0.0], [bin_size_px]],
+        }]
+
+    def read_block(self, start, end, as_json=False, verbose=False):
+        raise AssertionError(
+            "estimate_image_memory() must never read tile pixel bytes"
+        )
+
+
+def test_estimate_image_memory_never_touches_tile_bytes(monkeypatch):
+    # The fake's read_block() raises unconditionally -- if this test passes,
+    # no tile pixel data was decoded for any of the default candidates.
+    fake = _FakeCloupeImageEstimate(img_dims=(75250, 48740), tile_levels=[3, 4, 5, 6])
+    monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
+    results = estimate_image_memory("fake.cloupe")
+    assert len(results) == 6  # default px_per_bin has 6 candidates
+
+
+def test_estimate_image_memory_native_is_uncapped_and_largest(monkeypatch):
+    fake = _FakeCloupeImageEstimate(img_dims=(75250, 48740), tile_levels=[3, 4, 5, 6])
+    monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
+    results = {r["px_per_bin"]: r for r in estimate_image_memory("fake.cloupe")}
+
+    native = results[None]
+    assert native["image_size"] == (75250, 48740)
+    assert not native["clamped_to_native"]  # None means "asked for native", not "clamped to it"
+
+    default = results[4.0]
+    assert default["image_size"][0] < native["image_size"][0]
+    assert default["r_reload_peak_gb"] < native["r_reload_peak_gb"]
+
+
+def test_estimate_image_memory_lower_px_per_bin_uses_less_memory(monkeypatch):
+    fake = _FakeCloupeImageEstimate(img_dims=(75250, 48740), tile_levels=[3, 4, 5, 6])
+    monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
+    results = estimate_image_memory("fake.cloupe", px_per_bin=(16.0, 4.0, 1.0))
+
+    r_reload = [r["r_reload_peak_gb"] for r in results]
+    assert r_reload == sorted(r_reload, reverse=True)  # 16 -> 4 -> 1 strictly shrinks
+
+
+def test_estimate_image_memory_clamps_when_native_already_coarser_than_request(monkeypatch):
+    fake = _FakeCloupeImageEstimate(img_dims=(2000, 1000), tile_levels=[0], bin_size_px=1.72)
+    monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
+    results = {r["px_per_bin"]: r for r in estimate_image_memory("fake.cloupe", px_per_bin=(4.0,))}
+    assert results[4.0]["clamped_to_native"] is True
+    assert results[4.0]["image_size"] == (2000, 1000)
+
+
+def test_estimate_image_memory_raises_on_unvalidated_version(monkeypatch):
+    fake = _FakeCloupeImageEstimate(img_dims=(100, 100), tile_levels=[0])
+    fake.index_block["Matrices"] = [{"FormatVersion": "99.9.9"}]
+    monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
+    with pytest.raises(UnvalidatedFormatVersionError, match="matrix"):
+        estimate_image_memory("fake.cloupe")
+
+
+def test_estimate_image_memory_raises_without_image_tiles(monkeypatch):
+    fake = _FakeCloupe(
+        header={"version": "9.0.0"},
+        index_block={
+            "Runs": [{"FormatVersion": "3.0.0"}],
+            "Matrices": [{"FormatVersion": "6.3.0"}],
+            "Projections": [],
+        },
+    )
+    fake.projections = []
+    monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
+    with pytest.raises(ValueError, match="tissue image tiles"):
+        estimate_image_memory("fake.cloupe")

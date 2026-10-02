@@ -4,8 +4,8 @@ and Loupe2R (R, Seurat, via reticulate). Framework-agnostic: parses a
 files; has no knowledge of AnnData or Seurat itself.
 """
 
-from .extract import extract_cloupe, UnvalidatedFormatVersionError
+from .extract import extract_cloupe, estimate_image_memory, UnvalidatedFormatVersionError
 
-__all__ = ["extract_cloupe", "UnvalidatedFormatVersionError"]
+__all__ = ["extract_cloupe", "estimate_image_memory", "UnvalidatedFormatVersionError"]
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

@@ -79,6 +79,18 @@ from ._vendor.cloupe import Cloupe
 # by default, since the parser may well still be correct -- it just hasn't
 # been checked -- but callers must opt in (extract_cloupe(..., version_check=False))
 # to accept that risk rather than having it silently absorbed as a warning.
+#
+# These are .cloupe INTERNAL format versions, not SpaceRanger pipeline
+# versions, and the two do not move together: SpaceRanger 4.1.0 emits the
+# exact same combination as 4.0.1 (container 9.0.0 / run 3.0.0 / matrix
+# 6.3.0 / projection 4.1.0), verified directly on a real 4.1.0 run. So this
+# guard cannot tell a new SpaceRanger release from an already-validated one
+# whenever the internal format is unchanged -- a 4.1.0 file sails through
+# untouched. That is not a reason to loosen the guard (it still catches a
+# genuine format bump), but it does mean passing the guard is NOT evidence
+# that a given SpaceRanger version was ever validated; only real paired-
+# output concordance is. SpaceRanger versions actually validated so far:
+# 3.0.0, 4.0.1, 4.1.0 (see each package's CLAUDE.md for what was checked).
 _TESTED_VERSIONS = {
     "container": {"9.0.0", "8.0.0"},
     "run": {"3.0.0"},
@@ -170,6 +182,51 @@ def target_image_size(img_dims, spot_diam, px_per_bin):
     )
 
 
+def _select_pyramid_level(img_w, img_h, levels, target_level=None, target_size=None):
+    """Pure logic: which pyramid level a request would source from, and the
+    final resize target -- factored out of stitch_tiles() so the same
+    selection can be predicted (for memory estimation, see
+    estimate_image_memory()) without touching any tile pixel data. Keeping
+    this as the one place this logic lives also avoids stitch_tiles() and
+    estimate_image_memory() silently drifting apart if it's ever changed.
+
+    Returns (src_level, level_w, level_h, resize_to) -- level_w/level_h are
+    the actual canvas dimensions stitch_tiles() would allocate; resize_to is
+    None (no further resize) or the final (width, height) target.
+    """
+    max_level = max(levels)
+
+    def level_downsample(level):
+        # Ratio of native resolution to this level's own resolution;
+        # level_downsample(max_level) == 1 (native).
+        return 2 ** (max_level - level)
+
+    resize_to = target_size
+    if target_level is not None:
+        src_level = target_level
+    elif target_size is None:
+        src_level = max_level
+    else:
+        tw, th = target_size
+        # Never upsample on this automatic path -- clamp to at least native.
+        req_downsample = max(1.0, min(img_w / tw, img_h / th))
+        eligible = [lvl for lvl in levels if level_downsample(lvl) <= req_downsample]
+        # eligible always contains max_level (its downsample is 1 <= req_downsample>=1).
+        src_level = max(eligible, key=level_downsample)  # coarsest level still >= target res
+        # Clamp the FINAL resize too, independently per axis -- level
+        # selection above only avoided upsampling the tile SOURCE; a
+        # target_size larger than native on one or both axes would still
+        # upsample at the resize step below without this. Only clamps when
+        # actually needed (tw/th already <= native passes through
+        # unchanged, so a non-square target_size still hits exactly).
+        resize_to = (min(round(tw), img_w), min(round(th), img_h))
+
+    d = level_downsample(src_level)
+    level_w = -(-img_w // d)  # ceil division
+    level_h = -(-img_h // d)
+    return src_level, level_w, level_h, resize_to
+
+
 def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
     """Reconstruct a tissue image from the cloupe tile pyramid.
 
@@ -231,36 +288,9 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
     stride = tile_size - tile_overlap
 
     levels = sorted({int(k.split("/")[0]) for k in tiles})
-    max_level = max(levels)
-
-    def level_downsample(level):
-        # Ratio of native resolution to this level's own resolution;
-        # level_downsample(max_level) == 1 (native).
-        return 2 ** (max_level - level)
-
-    resize_to = target_size
-    if target_level is not None:
-        src_level = target_level
-    elif target_size is None:
-        src_level = max_level
-    else:
-        tw, th = target_size
-        # Never upsample on this automatic path -- clamp to at least native.
-        req_downsample = max(1.0, min(img_w / tw, img_h / th))
-        eligible = [lvl for lvl in levels if level_downsample(lvl) <= req_downsample]
-        # eligible always contains max_level (its downsample is 1 <= req_downsample>=1).
-        src_level = max(eligible, key=level_downsample)  # coarsest level still >= target res
-        # Clamp the FINAL resize too, independently per axis -- level
-        # selection above only avoided upsampling the tile SOURCE; a
-        # target_size larger than native on one or both axes would still
-        # upsample at the resize step below without this. Only clamps when
-        # actually needed (tw/th already <= native passes through
-        # unchanged, so a non-square target_size still hits exactly).
-        resize_to = (min(round(tw), img_w), min(round(th), img_h))
-
-    d = level_downsample(src_level)
-    level_w = -(-img_w // d)  # ceil division
-    level_h = -(-img_h // d)
+    src_level, level_w, level_h, resize_to = _select_pyramid_level(
+        img_w, img_h, levels, target_level=target_level, target_size=target_size
+    )
 
     level_tiles = {k: v for k, v in tiles.items()
                    if k.startswith(f"{src_level}/")}
@@ -305,6 +335,118 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
         )
 
     return canvas
+
+
+def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.0),
+                           version_check=True):
+    """Scope tissue-image memory cost across candidate px_per_bin values,
+    without doing a real extraction.
+
+    Opens the file with load_csr=False, which skips the only genuinely
+    large arrays in a .cloupe file (CSRValues/CSRPointers/CSRIndices --
+    the count matrix itself, which can be billions of entries). Barcodes,
+    features, UMICounts, and Projections are still read (all O(n_barcodes)
+    or O(n_features), a few MB even at ~500K barcodes), and no tile pixel
+    data is ever decoded -- SpatialImageTiles' level/tile index is plain
+    metadata already sitting in index_block. This is why this function is
+    cheap enough to call just to scope the problem, unlike extract_cloupe()
+    itself.
+
+    Two memory numbers are reported per resolution, from two different,
+    separately crash-prone code paths (see stitch_tiles() and NEWS.md for
+    the real crashes these approximate):
+
+    - python_peak_gb: stitch_tiles()'s own peak (Pillow/numpy side). Modeled
+      as the selected pyramid level's canvas at 3 bytes/pixel (RGB, uint8),
+      doubled as a deliberately rough allowance for the transient overlap
+      during .convert("RGB") and the final .resize() (both briefly hold two
+      full-size copies at once). This is an approximation, not a profiled
+      measurement.
+    - r_reload_peak_gb: the tighter constraint in practice, downstream in
+      Loupe2R -- png::readPNG() expands every pixel channel to an R double
+      (8 bytes), so this is (final width x height x 3 channels x 8 bytes).
+
+    Parameters
+    ----------
+    cloupe_path : str
+    px_per_bin : iterable of (float or None)
+        Candidate resolutions to report on, in the same units as
+        extract_cloupe()'s px_per_bin. None means native (no resize).
+    version_check : bool
+        Same meaning as extract_cloupe()'s. Still enforced here: img_dims
+        and spot_diam come from the same sections a bad format-version
+        guess could get wrong just as easily as the heavier extraction path.
+
+    Returns
+    -------
+    list of dict, one per requested px_per_bin (input order preserved), each
+    with keys: px_per_bin, image_size (width, height tuple), clamped_to_native
+    (bool -- True if this candidate's request was coarser than what native
+    resolution already provides, so no downsampling actually happens),
+    python_peak_gb, r_reload_peak_gb.
+
+    Raises
+    ------
+    UnvalidatedFormatVersionError
+        If version_check is True (default) and the file reports a format
+        version combination outside _TESTED_VERSIONS.
+    ValueError
+        If the file has no tissue image tiles to estimate.
+    """
+    cl = Cloupe(cloupe_path, load_csr=False)
+
+    fmt_info = check_format_version(cl)
+    if fmt_info["warnings"] and version_check:
+        raise UnvalidatedFormatVersionError(
+            f"{os.path.basename(cloupe_path)} reports .cloupe format version(s) "
+            "that have not been validated against real paired SpaceRanger "
+            "output:\n" + "\n".join(f"  - {w}" for w in fmt_info["warnings"]) +
+            "\nThe parser may still be correct -- it just hasn't been checked "
+            "for this specific version combination. Pass version_check=False "
+            "to proceed anyway; you are then responsible for independently "
+            "verifying the result before trusting it."
+        )
+
+    img_dims = None
+    tiles = {}
+    for ts in cl.index_block.get("SpatialImageTiles", []):
+        img_dims = ts.get("Dims")
+        tiles = ts.get("Tiles", {})
+        break
+    if not img_dims or not tiles:
+        raise ValueError(
+            f"{os.path.basename(cloupe_path)} has no tissue image tiles to estimate."
+        )
+
+    img_w, img_h = img_dims
+    levels = sorted({int(k.split("/")[0]) for k in tiles})
+    spot_diam = _spot_diam_from_spatial(get_spatial_projection(cl))
+
+    results = []
+    for ppb in px_per_bin:
+        target_size = target_image_size(img_dims, spot_diam, ppb)
+        if target_size is None:
+            level_w, level_h = img_w, img_h
+            final_w, final_h = img_w, img_h
+        else:
+            _, level_w, level_h, resize_to = _select_pyramid_level(
+                img_w, img_h, levels, target_size=target_size
+            )
+            final_w, final_h = resize_to
+
+        canvas_px = level_w * level_h
+        python_peak_gb = 2 * canvas_px * 3 / 1e9
+        r_reload_peak_gb = final_w * final_h * 3 * 8 / 1e9
+
+        results.append({
+            "px_per_bin": ppb,
+            "image_size": (final_w, final_h),
+            "clamped_to_native": ppb is not None and (final_w, final_h) == (img_w, img_h),
+            "python_peak_gb": python_peak_gb,
+            "r_reload_peak_gb": r_reload_peak_gb,
+        })
+
+    return results
 
 
 # ---------------------------------------------------------------------------
@@ -516,6 +658,24 @@ def get_spatial_projection(cloupe_obj):
         }
 
     return get_cellseg_projection(cloupe_obj)
+
+
+def _spot_diam_from_spatial(spatial):
+    """Effective bin size in native pixels, used as the px_per_bin reference
+    scale by both extract_cloupe() and estimate_image_memory() -- factored
+    out so the two can't silently diverge. bin_size_px (binned-mode files)
+    is preferred; a nominal 10um-equivalent cell diameter (derived from
+    microns_per_pixel) is the cell-segmentation-mode fallback, since those
+    files have no fixed grid; 1.0 is the last-resort fallback when neither
+    is available (no Spatial projection and no CellSegs coordinates).
+    """
+    mpp = spatial["microns_per_pixel"] if spatial else None
+    bin_px = spatial["bin_size_px"] if spatial else None
+    if bin_px is not None:
+        return bin_px
+    elif mpp:
+        return 10.0 / mpp
+    return 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -792,12 +952,7 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
         img_dims = ts.get("Dims")
         break
 
-    if bin_px is not None:
-        spot_diam = bin_px
-    elif mpp:
-        spot_diam = 10.0 / mpp  # 10 um default cell diameter for cell-seg data
-    else:
-        spot_diam = 1.0
+    spot_diam = _spot_diam_from_spatial(spatial)
 
     # Tissue image. Stitched (and, by default, downsampled) BEFORE scale
     # factors are written below, so tissue_hires_scalef/tissue_lowres_scalef

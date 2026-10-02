@@ -1,3 +1,11 @@
+# cloupe_extract 0.4.0
+
+## New features
+
+- **`estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.0))`**: scopes tissue-image memory cost across candidate `px_per_bin` resolutions without doing a real extraction. Opens the file with `load_csr=False` (skips the count matrix's `CSRValues`/`CSRPointers`/`CSRIndices` -- the only genuinely large arrays) and reads only the tile pyramid's index metadata, never actual pixel bytes -- confirmed directly on the real CRC validation file: 4.6s vs. `cloupe_to_seurat()`'s measured 667.7s full extraction, and reproduces that same run's real output dimensions (10,298×6,670 at the default `px_per_bin=4`) from the cheap path alone. Reports two numbers per resolution: `python_peak_gb` (this package's own Pillow-side peak) and `r_reload_peak_gb` (downstream in `Loupe2R`, modeling `png::readPNG()`'s double-precision expansion -- the tighter constraint in practice; see the 0.3.0 crash entry below). Both are formula-based approximations, not profiled measurements.
+- `stitch_tiles()`'s pyramid-level-selection logic (which level a `target_size` request sources from) is factored out into a new pure helper, `_select_pyramid_level()`, so `estimate_image_memory()` can predict the same canvas size `stitch_tiles()` would actually allocate, without the two implementations silently drifting apart. No behavior change to `stitch_tiles()` itself.
+- `extract_cloupe()`'s inline `spot_diam` derivation (bin_size_px, else 10um-equivalent from microns_per_pixel, else 1.0) is similarly factored into `_spot_diam_from_spatial()`, reused by `estimate_image_memory()` for the same reason.
+
 # cloupe_extract 0.3.0
 
 ## Breaking changes
