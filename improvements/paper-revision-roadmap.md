@@ -1,0 +1,321 @@
+# Loupe2R / Loupe2Py — JBT Paper Revision Roadmap
+
+> Governing document for the JBT manuscript revision. Unlike the other files in this
+> directory, which are design sketches for possible future work, this one tracks committed
+> work. It covers both repos (`Loupe2Py`, including `cloupe_extract`, and `Loupe2R`), since
+> the shared core lives here. Each phase heading carries its status; update it as work lands.
+> Approved 2026-11-27.
+
+| Phase | Status |
+|---|---|
+| 0 — Logging | **DONE** 2026-11-27 |
+| 1 — Core correctness fixes | **DONE** 2026-11-27 (results below; both front ends checked end to end on Kidney) |
+| 2 — Remove text intermediates | Not started |
+| 3 — Segmentation geometry | Not started |
+| 4 — Data-type coverage | Not started |
+| 5 — Reproduction package and validation numbers | Not started |
+| 6 — Release | Not started |
+| 7 — Manuscript and response letter | Not started |
+
+## Context
+
+JBT returned **Revise and resubmit** on 2026-11-20; resubmission is due **2027-01-04** (~5 weeks).
+Reviewer 1 had two minor points: does it work on Xenium, and the misleading "may take several
+minutes" message. Reviewer 2 asked for a major revision: eight shortcomings, Table/Figure
+requests, a missing benchmark table, and three "worth considering" items. Reviewer 2 also
+reproduced our counts, positions, clusterings and UMAP on independent data, so the core claim
+holds. Most of their points are correct, and several are confirmed directly in the code.
+
+**What inspecting the code and data confirmed (2026-11-27):**
+
+- **Tile stitching bug (R2 #5) — real, and worse than they estimated on CRC.** The tile set uses
+  the Deep Zoom layout: `TileSize=512` and `TileOverlap=1`. Tile 0_0 is 513 px, interior tiles
+  are 514 px, and column 0 of tile c+1 is identical to column 512 of tile c (mean abs diff 0.0).
+  `stitch_tiles()` (`extract.py:287-314`) places tiles every `TileSize − overlap` = 511 px
+  instead of every 512 px. Inside the CRC capture area that shifts the image
+  **79–127 px (22–35 µm, 2.7–4.3 bins) horizontally and 0–44 px vertically** relative to the
+  bins, and leaves the last ~145 columns blank. Our Figure 1 caption and the Results claim that
+  the 0.79 correlation is "compression, not registration error" are therefore wrong and must be
+  retracted.
+- **Run time and memory (R1, R2 #1, "remove intermediates").** Our own benchmark measured
+  664 s, 10.4 GB RSS and 24 GB peak for `cloupe_to_seurat()`, against 34 s for
+  `Load10X_Spatial()`. The causes: the vendored parser decodes 217 M nonzero counts with
+  `struct.unpack` into Python tuples (`_vendor/cloupe.py:197-220`, several GB of Python
+  objects), and the counts then make a gzip text MTX round trip.
+- **CSV fragility (R2 #4) — real.** The writers are unquoted (`extract.py:1026-1040`), and the
+  readers use type inference (`anndata_io.py:244-258`, `cloupe_to_seurat.R:262-280`).
+  Positions are also rounded to 4 decimals (`extract.py:945`), which is the "small epsilon"
+  Reviewer 2 saw.
+- **UMAP (0,0) (R2 #8) — real.** 517 of 516,880 CRC barcodes are exactly (0,0). The projection's
+  `Index` sub-block is a compression chunk index, not a validity mask. Cell-seg positions also
+  fall back to (0,0) (`extract.py:621`).
+- **Stale fixture (R2 #3) — real.** `tests/fixtures/cloupe_008um_expected.json` comes from the
+  private Samuelson mouse sample. Its `n_features=19072` most likely still includes the two
+  synthetic total rows, so it predates the 0.2.1 fix.
+- **Unused provenance.** `Runs[0].Metadata` (`LoupeMetadata` / `RawPipelineMetadata`) holds the
+  pipeline information, and the tile set's `Name` field holds the source image file
+  (`Visium_HD_Human_Colon_Cancer_image.btf`).
+
+## Reviewer comment → phase
+
+| Comment | Phase |
+|---|---|
+| R1: Xenium? | 4, 7 |
+| R1: "several minutes" estimate | 2 |
+| R2 #1: motivation; baseline vs standard readers | 5 (Table 2), 7 (reframe) |
+| R2 #2: full-matrix equality | 5 |
+| R2 #3: fixture; one script per table/figure; release | 5, 6 |
+| R2 #4: CSV quoting / type inference | 2 |
+| R2 #5: tile stitching | 1 |
+| R2 #6: v1/CytAssist 55 µm, HD 3′, IF, aggr | 4 |
+| R2 #7: segmentation geometry / SpatialData | 3 |
+| R2 #8: excluded barcodes at UMAP (0,0) | 1 |
+| Table 1, Figure 1, Figure 2, missing benchmark table | 5 |
+| Worth considering: SpatialData, no text intermediates, cite LoupeR/loupepy | 3, 2, 7 |
+
+## Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| D1 | Geometry scope | **Resolved:** implement both: `cloupe_to_spatialdata()` (Python) and Seurat FOV/Segmentation (R) |
+| D2 | Data-type scope | **Resolved:** test everything; publish a support matrix; refuse unsupported layouts explicitly; narrow the title to Visium HD unless 55 µm passes full validation. Log 55 µm support as an improvement (may land by Jan 4, may not) |
+| D3 | Where the reproduction scripts live | Default: `Loupe2Py/paper/`, so they are versioned with the tagged core |
+| D4 | Release channel | Default: GitHub tags, releases and Zenodo DOIs. PyPI is optional; decide at Phase 6 because it is outward-facing |
+
+---
+
+## Phase 0 — Logging (S, first)
+
+Copy the BaitBench `improvements/` pattern into `Loupe2Py/improvements/`:
+- `INDEX.md`: one line per entry, with a link, a hook and a bold status.
+- `paper-revision-roadmap.md`: this plan, used as the governing document (context, comment map,
+  decisions table, phases with status, dependency graph, verification).
+- `standard-visium-55um.md`: status "future work, attempt only if Phase 4 is done by ~Dec 13".
+  Requirements: recover array_row/col by fitting the hex spot lattice to pixel coordinates
+  (v1 barcodes don't encode the grid), validated against official `tissue_positions.csv`;
+  spot diameter 55 µm/mpp; fiducials; differences between v1 and CytAssist images.
+- `aggr-support.md`: multiple libraries and images in one file.
+- `upstream-cellgeni-frombuffer.md`: offer the parser speed-up upstream.
+- Move the existing R integer-image-array note from `Loupe2R/CLAUDE.md` into an entry.
+- Point the "Future work" sections in all three `CLAUDE.md` files at `improvements/`.
+
+## Phase 1 — Core correctness fixes (`cloupe_extract`; blocks the figures)
+
+1. **Stitching** (`extract.py` `stitch_tiles()`): for col>0 / row>0, crop the leading
+   `TileOverlap` px and paste at `(col·TileSize, row·TileSize)`, at every pyramid level. Add a
+   `region=` (ROI) argument that decodes only the tiles it intersects; Figures 1 and 2 need
+   this, since they currently build the 3.7 Gpx native image just to crop it. Rewrite the fake
+   in `cloupe_extract/tests/test_extract_helpers.py` (≈L443-475) to emit Deep Zoom tiles, and
+   add a test that a synthetic gradient cut into tiles and stitched back is pixel-exact.
+2. **Excluded barcodes**: set non-spatial projection rows that are exactly all-zero to NaN, and
+   add an obs/meta.data flag `sr_in_secondary_analysis`. Use NaN instead of (0,0) for cell-seg
+   barcodes with no position. Record what label clusterings give those barcodes.
+3. **Provenance**: parse `Runs[0].Metadata` into `format_info["pipeline"]` (Space Ranger
+   version, sample ID) and the image source name. Surface them in `uns` and `Misc()`.
+
+**Phase 1 results (2026-11-27):**
+- **Stitching fixed** (`_tile_layout()`, `stitch_tiles(region=...)`). On CRC, against the official
+  hires image, measured by phase correlation on a 3×3 grid (`paper/registration_check.py`):
+
+  | | Pearson r | Max offset |
+  |---|---|---|
+  | Old (0.4.0) | **0.7952** | 115.7 px (31.7 µm) |
+  | Fixed | **0.9983** | 0.7 px (0.2 µm) |
+
+  The manuscript's r = 0.79 came entirely from this bug. Deep Zoom round-trip and region unit
+  tests fail on the old code and pass on the fix.
+- **Excluded barcodes**: the 517 all-zero UMAP rows on CRC are *exactly* the barcodes absent from
+  the official UMAP and graph-based clustering, and all 10 clusterings mark them unassigned
+  (key −1). The rest of the UMAP matches the official values to 1.8e-15. Embeddings are now NaN,
+  clusters NA, and both front ends carry `sr_in_secondary_analysis`. Official cluster labels are
+  integers (`6`) while the `.cloupe` has `"Cluster 6"`; Table 1 must compare them with that
+  mapping.
+- **Cell-seg (0,0)**: now NaN. This also fixed the rect fallback copying 0.0 for barcodes that
+  had no rects either; a new unit test caught it.
+- **Provenance — plan changed.** The `.cloupe` does **not** record the Space Ranger version.
+  `PipelineVersion` is empty in CRC, Kidney (4.0.1) and PL4 (4.1.0). What *is* recorded: sample
+  name (`Visium_HD_Human_Colon_Cancer`), description, pipeline name (`SPATIAL_RNA_COUNTER_PD`),
+  library types, and the source image (`Visium_HD_Human_Colon_Cancer_image.btf`). These are
+  exposed as `format_info["provenance"]`, `uns['cloupe_provenance']` and
+  `Misc(srt, "cloupe_provenance")`. **Table 1's Space Ranger versions must come from the official
+  outputs** (`metrics_summary.csv` / web summary / dataset page), not from the `.cloupe`.
+
+## Phase 2 — Remove text intermediates (R2 #4, R1 timing, "worth considering")
+
+1. **Vendored parser** (`_vendor/cloupe.py`): replace `struct.unpack` with `np.frombuffer` for
+   the CSR values/pointers/indices, projections and UMICounts. Downcast to int32 after checking
+   the values are integral. Mark it as a local divergence with a header comment, as the
+   vendoring rule in `cloupe_extract/CLAUDE.md` requires.
+2. **New in-memory API** `read_cloupe(...) -> CloupeData` (dataclass) in `extract.py`:
+   - CSC counts (features×barcodes, int32), barcodes, features DataFrame
+   - positions at full float64 precision, scalefactors, uint8 image
+   - projections dict, plus clusterings and cell tracks as string → categorical with order kept
+     (today the categories sort as text, "Cluster 1, Cluster 10, Cluster 11, …"; use the
+     `groups` order from the clustering metadata)
+   - optional cell boundaries, format_info, run metadata
+
+   Reuse the existing helpers unchanged: `get_spatial_projection`, `parse_array_position`,
+   `read_clusterings`, `exclude_synthetic_totals`, `target_image_size`, `_spot_diam_from_spatial`.
+   `extract_cloupe()` becomes a thin file writer on top of it (csv module, `QUOTE_MINIMAL`
+   everywhere), kept for the CLI and debugging.
+3. **`loupe2py`** (`src/loupe2py/anndata_io.py`): build directly from `CloupeData`. No temp dir
+   unless `outdir` or `keep_files` is set.
+4. **`Loupe2R`** (`R/cloupe_to_seurat.R` L103-281): call `cloupe_extract$read_cloupe()` through
+   reticulate. scipy CSC becomes a `dgCMatrix` and pandas Categorical becomes a factor, so
+   strings are preserved. Drop `ReadMtx` and `read.csv`. Keep the current column-name
+   sanitising, but record the original track names in `Misc()`.
+5. **Progress and time estimate**: get nnz from the index block (cheap) and print a calibrated
+   estimate, then per-stage elapsed times. This replaces the "(may take several minutes)"
+   strings in `anndata_io.py:122` and `cloupe_to_seurat.R:103`.
+6. **Tests**: round-trip labels in both front ends: `01`, `Tumor, invasive`, embedded quotes and
+   newlines, unicode, `NA`, `TRUE`, empty. Measure CRC run time and peak memory before and
+   after, and report the numbers whatever they turn out to be.
+
+## Phase 3 — Segmentation geometry (D1)
+
+1. `cloupe_extract`: add an `include_boundaries` option that returns the `CellSegs.GeoJSON` rings
+   already parsed in `_cellseg_positions_from_geojson()`, as ragged vertex arrays.
+2. `loupe2py`: new `src/loupe2py/spatialdata_io.py`, exposed as `cloupe_to_spatialdata()` behind
+   an optional `loupe2py[spatialdata]` extra:
+   - table: the AnnData from `cloupe_to_anndata()`
+   - shapes: cell polygons (`ShapesModel`), or bin squares/circles in binned mode
+   - image: a multiscale `Image2DModel` built from the tile-pyramid levels
+
+   Compare against `spatialdata_io.visium_hd()` on the same sample.
+3. `Loupe2R`: for cell-seg files, attach `CreateCentroids` + `CreateSegmentation` → `CreateFOV`
+   alongside VisiumV2, following the design already scoped in `Loupe2R/CLAUDE.md`. Check that
+   real polygons render, not just that the object builds.
+4. Validation row for Table 1: Kidney polygon vertices identical to the official
+   `cell_segmentations.geojson`.
+
+## Phase 4 — Data-type coverage (D2, R2 #6, R1 Xenium)
+
+Public datasets, with URLs and SHA256 recorded in `paper/datasets.tsv`:
+- Visium v1 (Space Ranger 1.x/2.x)
+- CytAssist FFPE 55 µm (2.x/3.x)
+- Visium HD 3′ (4.x)
+- an IF sample, plus our in-house PL4 (4.1.0, IF) as an internal check
+- an aggr cloupe: a public one, or two public CytAssist samples aggregated with spaceranger 4.1.0
+  on the HPC
+- Reviewer 1's 11 mm fresh-frozen HD cell-seg file, as a size stress test
+
+For each file: record the sections present and the format versions, run with the version check
+on and off, and measure concordance with the official outputs. Classify each as
+**validated / works-unvalidated / refused**.
+
+- Fix the cheap failures:
+  - multi-channel or 16-bit IF tiles (`stitch_tiles` forces RGB)
+  - a non-spatial file currently gets all-zero positions; it should get no `spatial` at all
+- Refuse with an explicit error: aggr (multiple libraries or images), and 55 µm until its
+  improvement lands.
+- Add combinations to `_TESTED_VERSIONS` only once they are validated.
+
+**Xenium:** Xenium Onboard Analysis bundles (experiment.xenium, zarr, parquet, h5; viewed in
+Xenium Explorer) appear to contain no `.cloupe`. Confirm against a public bundle. The only
+Xenium → `.cloupe` route is LoupeR or loupepy, which produce non-spatial files. Build one from a
+public Xenium dataset (`LoadXenium` → `LoupeR`) and report what we recover.
+
+**Output:** a support matrix in both READMEs and as Supplementary Table S1; the title becomes
+"…Visium HD .cloupe Files" unless 55 µm is validated.
+
+## Phase 5 — Reproduction package and validation numbers (R2 #2, #3, Tables, Figures)
+
+`Loupe2Py/paper/`:
+- `00_download.sh` (public URLs + checksums), with the environment lockfile and R `sessionInfo`
+- `table1_concordance.py` and `.R` (both front ends)
+- `table2_benchmark.sh`, `tableS1_support_matrix.py`
+- `figure1.py`, `figure2.py`, migrated from `papers/Loupe2R/scripts/`
+- benchmark R scripts migrated from `Visium/Loupe2R_paper_validation/benchmarks/`
+- a `run_all.sh`, and a README mapping each output to its script
+
+Replace the Samuelson fixture with fixtures generated from public CRC and Kidney data.
+
+- **Table 1 (redesign)**. A footnote defines each metric. Column headers give the exact sample,
+  the dataset reference and the Space Ranger version (from the run metadata). Rows:
+  - barcode-set equality
+  - **full-matrix equality** (differing entries / nnz)
+  - array row/col, labelled "by construction"
+  - position **max abs diff** in px and µm, replacing correlation
+  - scale factors
+  - clusterings: graph-based and k-means 2–10, identical partition and labels
+  - UMAP: max abs diff, and NaN set = official excluded set
+  - cell polygons
+  - user annotations
+  - image registration: max phase-correlation offset
+- **User annotations — needs you, in Loupe Browser.** On the Kidney or CRC file: add 2–3 cell
+  tracks with adversarial labels, and apply a manual filter if Loupe Browser saves it. Save,
+  then export Loupe Browser's own CSVs. We compare against those and inventory
+  `next_index_block` for any other saved user content. The annotated file (from CC BY 4.0
+  data) can go on Zenodo.
+- **Table 2 (new)**. Run on CRC and Kidney, with and without the image, 3 runs (median),
+  `/usr/bin/time -l` on the M1 Pro. Columns: input bytes, wall time, peak RSS. Compare:
+  - the `.cloupe` against the minimal Space Ranger subset (filtered h5 + `spatial/`, plus the
+    geojson for cell-seg)
+  - our tools against `Load10X_Spatial(bin.size=8)`, `Read10X_h5` + `CreateSeuratObject`,
+    scanpy/squidpy readers, and `spatialdata_io.visium_hd`
+- **Figure 1**: regenerate after the fix.
+  - Label the panels with their source files, and add scale bars.
+  - Add a single-bin-scale inset at a tissue edge near the right side of the capture area,
+    where the drift was worst. Draw 8 µm bin outlines on both the reconstructed native crop and
+    the matching crop of the official input `.btf`.
+- **Figure 2**: add Space Ranger's `tissue_hires_image.png` as a third column at the same zoom.
+  Label each panel's px/bin: native 29.2, default 4, Space Ranger hires ≈2.3.
+
+## Phase 6 — Release (R2 #3)
+
+1. Freeze the code and tag a release candidate. Regenerate everything from `paper/run_all.sh`.
+2. Bump cloupe_extract, loupe2py and Loupe2R to **1.0.0** and write the NEWS entries.
+3. Pin loupe2py's `cloupe_extract` git dependency (`pyproject.toml`) and Loupe2R's install
+   instructions to the tag.
+4. Add `CITATION.cff` (BaitBench pattern), create the GitHub releases and Zenodo DOIs, and
+   state the versions and DOIs in Methods.
+
+## Phase 7 — Manuscript and response letter
+
+- **Reframe the motivation** (R2 #1). The main case becomes recovering Loupe Browser work
+  (annotations, manual QC) and `.cloupe`-only handoffs or archives. Concede that the minimal
+  Space Ranger subset is smaller and faster to load (Table 2). Note that no tool writes spatial
+  `.cloupe` files, so the exchange is one-way.
+- **Cite LoupeR and loupepy** and explain the difference: they write `.cloupe` files, we read
+  them.
+- **Correct the claims:**
+  - Abstract: drop "visually indistinguishable".
+  - Results: replace the r=0.79 sentence, its compression explanation and the "correctly
+    registered" claim with the post-fix registration metric, and disclose the fix.
+  - Discussion: replace "no loss of information" with an exact list, and "quick" with
+    Table 2's numbers.
+- Add the Xenium sentence, the support matrix and the retitle.
+- **Methods**: versions and DOIs, exact samples, metric definitions, hardware.
+- **Deliver** a `.docx` with figures, captions and true Word tables embedded, plus separate
+  high-resolution figure files, as the editor asked.
+- **Response letter**, point by point. Pushback is limited to:
+  - R2 #6: we narrow the scope rather than extending it.
+  - R2 #1: we keep archival/handoff as a secondary use case.
+  - R1: Xenium does not produce `.cloupe` files.
+
+## Dependency graph and timing
+
+- **Order:** 0 → 1 → 2 → (3 ∥ 4) → 5 → 6 → 7. Start the Phase 4 downloads and the Loupe Browser
+  annotation step in week 1.
+- **Week by week:**
+  - wk1 (Nov 30): Phases 0–1 and 2.1–2.2
+  - wk2: rest of Phase 2, Phase 4
+  - wk3: Phase 3
+  - wk4: Phase 5
+  - wk5 (Dec 28–Jan 3): Phases 6–7
+- **55 µm extension:** attempt only if Phase 4 is finished by about Dec 13.
+
+## Verification
+
+- **Unit tests:** `pytest cloupe_extract/tests tests/` (Loupe2Py) and `devtools::test()`
+  (Loupe2R). New tests cover Deep Zoom stitch round-trip, label round-trip edge cases,
+  NaN-for-excluded, and the CloupeData → AnnData / Seurat / SpatialData builders.
+- **Integration tests** on the public fixtures:
+  - `LOUPE2PY_TEST_DIR` / `LOUPE2R_TEST_DIR` / `LOUPE2R_CELLSEG_TEST_DIR`
+  - acceptance: 0 differing matrix entries; position max abs diff = 0 (float64 now); UMAP NaN
+    set = barcodes missing from the official `analysis/umap/.../projection.csv`; cluster
+    partitions identical; polygon vertices identical
+- **Image:** the max phase-correlation offset between the reconstruction and the official input
+  `.btf` (9-point grid) drops from ~79–127 px to ≤1 px.
+- **Reproduction:** `paper/run_all.sh` from a clean download regenerates every table and figure,
+  and the numbers match the manuscript.
