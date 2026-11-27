@@ -1,11 +1,29 @@
 """Shared .cloupe extraction core underlying both loupe2py (Python, AnnData)
-and Loupe2R (R, Seurat, via reticulate). Framework-agnostic: parses a
-.cloupe file and writes generic, SpaceRanger-convention-like intermediate
-files; has no knowledge of AnnData or Seurat itself.
+and Loupe2R (R, Seurat, via reticulate). Framework-agnostic: read_cloupe()
+parses a .cloupe file into plain numpy/scipy/Python data (CloupeData);
+extract_cloupe() writes the same data out as Space Ranger-convention files.
+It has no knowledge of AnnData or Seurat itself.
 """
 
-from .extract import extract_cloupe, estimate_image_memory, UnvalidatedFormatVersionError
+from .extract import (
+    UnvalidatedFormatVersionError,
+    estimate_image_memory,
+    extract_cloupe,
+    read_cloupe,
+    stitch_tiles,
+    write_cloupe_data,
+)
+from .model import CloupeData, Labels
 
-__all__ = ["extract_cloupe", "estimate_image_memory", "UnvalidatedFormatVersionError"]
+__all__ = [
+    "CloupeData",
+    "Labels",
+    "UnvalidatedFormatVersionError",
+    "estimate_image_memory",
+    "extract_cloupe",
+    "read_cloupe",
+    "stitch_tiles",
+    "write_cloupe_data",
+]
 
 __version__ = "0.4.0"

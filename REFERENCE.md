@@ -20,16 +20,40 @@ cloupe_to_anndata(
 )
 ```
 
-Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation mode — into a squidpy-ready `AnnData` object, following the same `obsm['spatial']` / `uns['spatial'][library_id]` convention `scanpy`/`squidpy` use. Calls `extract_cloupe()` internally, then builds the count matrix (as `layers["counts"]` plus the working `.X`), `obs` (library identity, QC metrics, `array_row`/`array_col`, Space Ranger clusterings as `sr_`-prefixed categoricals, user cell tracks), `var`, `obsm['spatial']`, `obsm['X_<name>']` for other embeddings, and `uns['spatial'][library_id]` (images, scale factors). Also stashes `bin_size_um` and `cloupe_format_info` in `uns`.
+Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation mode — into a squidpy-ready `AnnData` object, following the same `obsm['spatial']` / `uns['spatial'][library_id]` convention `scanpy`/`squidpy` use. Calls `read_cloupe()` internally (entirely in memory, no intermediate files), then builds:
+- the count matrix, as `layers["counts"]` plus the working `.X`;
+- `obs`: library identity, QC metrics, `array_row`/`array_col`, Space Ranger clusterings as `sr_`-prefixed categoricals with categories in the file's own order, `sr_in_secondary_analysis`, and user cell tracks as categoricals with labels exactly as stored;
+- `var`;
+- `obsm['spatial']` (full float64 precision) and `obsm['X_<name>']` for other embeddings;
+- `uns['spatial'][library_id]` (images, scale factors).
+
+It also stashes `bin_size_um`, `cloupe_format_info` and `cloupe_provenance` in `uns`. Barcodes Space Ranger excluded from secondary analysis have NaN embeddings and NaN cluster labels.
 
 - `cloupe_path` — path to the `.cloupe` file.
 - `library_id` — identifier for this sample; becomes the `uns['spatial']` key and `obs['library_id']`. Defaults to the `.cloupe` filename with its extension stripped.
 - `include_image` — whether to reconstruct and embed the tissue image.
-- `outdir`, `keep_files` — control where intermediate extracted files go; `None`/`False` uses an auto-deleted temp directory.
+- `outdir`, `keep_files` — optionally also write the extracted data as files (see `extract_cloupe()`). `outdir` writes them there. `keep_files=True` with no `outdir` writes them to a new temporary directory and keeps it. Neither is needed to build the object.
 - `version_check` — if `True` (default), raise `cloupe_extract.UnvalidatedFormatVersionError` when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `False` proceeds anyway (a warning is printed instead); you're then responsible for independently verifying the result.
 - `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4.0` keeps the reconstructed image well clear of Pillow's own decompression-bomb guard even on large capture areas; full native-resolution reconstruction (the only previous behavior) can be several billion pixels and is a real crash risk. Pass `None` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image=False`.
 
 Returns an `anndata.AnnData` object.
+
+### `read_cloupe()`
+
+```python
+read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0, verbose=True)
+```
+
+Lower-level: reads a `.cloupe` file entirely in memory and returns a `cloupe_extract.CloupeData`. That is a plain dataclass of numpy/scipy/Python values:
+- `counts`: CSC, features × barcodes, int32;
+- barcodes and features;
+- full-precision positions and the scale factors;
+- `image`: uint8;
+- `embeddings`, plus the `in_secondary_analysis` flag;
+- `clusterings` and `celltracks` as `Labels`: integer codes plus categories in file order, −1 = missing;
+- `format_info`.
+
+No `AnnData` object is built. This is what `cloupe_to_anndata()` uses, and what `Loupe2R::cloupe_to_seurat()` calls through `reticulate`. Call it directly to build a different object type. With `verbose`, it prints an up-front time estimate (from the matrix's nonzero count, the barcode count and the image tiles to decode) and per-step timings. Implemented in [`cloupe_extract`](cloupe_extract/) and re-exported here for convenience. Same `version_check` and `px_per_bin` behavior as above.
 
 ### `extract_cloupe()`
 
@@ -37,7 +61,15 @@ Returns an `anndata.AnnData` object.
 extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, px_per_bin=4.0)
 ```
 
-Lower-level: parses a `.cloupe` file and writes the extracted data as generic, SpaceRanger-convention-like files into `outdir` (`matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz`, `tissue_positions.csv`, `scalefactors_json.json`, `tissue_hires_image.png`, `projections.csv`, `clusterings.csv`, `celltracks.csv`, `format_info.json`) — no `AnnData` object is built. `cloupe_to_anndata()` calls this internally; call it directly if you want the raw files instead (e.g., to point another tool at them, or to build a different object type entirely). Implemented in [`cloupe_extract`](cloupe_extract/), the standalone extraction package this package depends on, and re-exported here (`from loupe2py import extract_cloupe`) for convenience — `from cloupe_extract import extract_cloupe` gets you the identical function. This is also what `Loupe2R::cloupe_to_seurat()` calls directly via `reticulate`, without going through `loupe2py` at all. Same `version_check` behavior as above; raises `UnvalidatedFormatVersionError` (also re-exported as `loupe2py.UnvalidatedFormatVersionError`) by default. Same `px_per_bin` behavior as above.
+`read_cloupe()` followed by writing the result as generic, SpaceRanger-convention-like files into `outdir`:
+- `matrix.mtx.gz`, `barcodes.tsv.gz`, `features.tsv.gz`;
+- `tissue_positions.csv` (full precision);
+- `scalefactors_json.json`, `tissue_hires_image.png`;
+- `projections.csv`;
+- `clusterings.csv` and `celltracks.csv`, properly quoted, with missing values as empty fields;
+- `format_info.json`.
+
+Use it to point another tool at the files. Neither `loupe2py` nor `Loupe2R` reads these back any more; up to `loupe2py` 0.5.0 both did, through unquoted CSV and type-inferring readers. Implemented in [`cloupe_extract`](cloupe_extract/), the standalone extraction package this package depends on, and re-exported here (`from loupe2py import extract_cloupe`) for convenience — `from cloupe_extract import extract_cloupe` gets you the identical function. This is also what `Loupe2R::cloupe_to_seurat()` calls directly via `reticulate`, without going through `loupe2py` at all. Same `version_check` behavior as above; raises `UnvalidatedFormatVersionError` (also re-exported as `loupe2py.UnvalidatedFormatVersionError`) by default. Same `px_per_bin` behavior as above.
 
 Returns `outdir`.
 
@@ -61,8 +93,9 @@ Direct ports of the equivalent `Loupe2R` R helpers (`R/utils.R`) — same logic,
 |---|---|
 | `_detect_mt_pattern(var_names)` | Returns `"MT-"` if any gene name starts with it (human convention), else `"mt-"` (mouse convention) — even if nothing matches, in which case `pct_counts_mt` ends up 0. |
 | `_derive_sample_name(cloupe_path)` | Strips the directory and final extension from a `.cloupe` path to derive the default `library_id`. |
-| `_align_positions(df, cell_names)` | Reindexes a `DataFrame` with a `barcode` column to a given cell-name order. |
+| `_categorical(labels)` | `cloupe_extract.Labels` → `pandas.Categorical` (exact labels, file-order categories, code −1 → NaN). |
+| `anndata_from_cloupe_data(data, library_id)` | Builds the `AnnData` from a `CloupeData`; `cloupe_to_anndata()` minus the file reading, so it can be tested on synthetic data. |
 
 ### `cloupe_extract.extract` — implementation detail of the dependency, not this package
 
-The functions `extract_cloupe()` actually calls (`check_format_version()`, `stitch_tiles()`, `get_spatial_projection()`, `get_cellseg_projection()`, `parse_array_position()`, `read_clusterings()`, ...) live in `cloupe_extract`, not `loupe2py` — see [`cloupe_extract`'s own source](cloupe_extract/src/cloupe_extract/extract.py) for the full list and behavior. Listed here only as a pointer, since `loupe2py`'s own `anndata_io.py` calls into them indirectly through `extract_cloupe()`.
+The functions `read_cloupe()` actually calls (`check_format_version()`, `stitch_tiles()`, `get_spatial_projection()`, `get_cellseg_projection()`, `parse_array_position()`, `read_clustering_labels()`, `read_celltrack_labels()`, `get_embeddings()`, `read_provenance()`, ...) live in `cloupe_extract`, not `loupe2py` — see [`cloupe_extract`'s own source](cloupe_extract/src/cloupe_extract/extract.py) for the full list and behavior. Listed here only as a pointer.

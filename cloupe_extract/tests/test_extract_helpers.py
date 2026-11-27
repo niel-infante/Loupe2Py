@@ -14,6 +14,7 @@ from cloupe_extract.extract import (
     _fmt_num,
     _polygon_centroid,
     _select_pyramid_level,
+    _spot_diam_from_index,
     _spot_diam_from_spatial,
     check_format_version,
     estimate_image_memory,
@@ -21,13 +22,17 @@ from cloupe_extract.extract import (
     extract_cloupe,
     get_cellseg_projection,
     get_embeddings,
+    get_spatial_projection,
     in_secondary_analysis,
     parse_array_position,
+    read_cloupe,
     read_clusterings,
     read_provenance,
     stitch_tiles,
     target_image_size,
+    write_cloupe_data,
 )
+from cloupe_extract.model import CloupeData, Labels
 
 
 # ---------------------------------------------------------------------------
@@ -145,10 +150,14 @@ def test_extract_cloupe_raises_by_default_on_unvalidated_version(monkeypatch):
 
 
 def test_extract_cloupe_version_check_false_proceeds_past_the_gate(monkeypatch):
+    # The fake has no matrix data, so extraction fails somewhere after the
+    # gate; what matters is that it is NOT the version-gate error.
     monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=True: _FakeCloupeUnrecognizedVersion())
     with tempfile.TemporaryDirectory() as outdir:
-        with pytest.raises(IndexError):
+        with pytest.raises(Exception) as excinfo:
             extract_cloupe("fake.cloupe", outdir, version_check=False)
+        assert not isinstance(excinfo.value, UnvalidatedFormatVersionError)
+        assert isinstance(excinfo.value, (KeyError, IndexError))
 
 
 # ---------------------------------------------------------------------------
@@ -1061,3 +1070,263 @@ def test_fmt_num_writes_na_for_missing():
     assert _fmt_num(1.23456, 4) == "1.2346"
     assert _fmt_num(float("nan"), 4) == "NA"
     assert _fmt_num(None, 4) == "NA"
+
+
+# ---------------------------------------------------------------------------
+# read_cloupe() end to end on a complete fake file, and write_cloupe_data().
+#
+# Labels are deliberately hostile to CSV and type inference: commas, quotes,
+# embedded newlines, leading zeros, unicode, and strings that look like NA,
+# booleans or numbers. Up to 0.4.0 these went through an unquoted CSV and a
+# type-inferring re-read (a JBT reviewer's pathology core has commas in its
+# annotations); read_cloupe() must hand every one back exactly.
+# ---------------------------------------------------------------------------
+
+HOSTILE_LABELS = ["01", "Tumor, invasive", 'He said "hi"', "multi\nline",
+                  "Ünïcødé ✓", "NA", "TRUE", "1e5", ""]
+
+
+def _make_fake_full_cloupe(values=None):
+    """Factory for a complete fake .cloupe: 3 HD barcodes, 3 real genes + 2
+    synthetic total rows, a Spatial and a UMAP projection (barcode 2
+    excluded from secondary analysis), one clustering and two user cell
+    tracks."""
+    barcodes = ["s_008um_00001_00002-1", "s_008um_00003_00004-1", "s_008um_00005_00006-1"]
+    feature_ids = ["G1", "G2", "MT-CO1", "type_sum_Gene Expression", "genome_sum_GRCh38"]
+    feature_names = ["Gene1", "Gene2", "MT-CO1", "type_sum_Gene Expression", "genome_sum_GRCh38"]
+    real = np.array([[1, 0, 2], [0, 3, 0], [4, 0, 5]], dtype=np.float64)
+    dense = np.vstack([real, real.sum(0), real.sum(0)])
+    if values is not None:
+        dense = values
+    blocks, offset = {}, [0]
+
+    def put(data):
+        start = offset[0]
+        offset[0] += len(data) + 10
+        blocks[(start, start + len(data))] = data
+        return {"Start": start, "End": start + len(data)}
+
+    def labels_block(keys, groups):
+        k = put(np.array(keys, dtype=np.int16).tobytes())
+        k["ArraySize"] = len(keys)
+        return k, put(json.dumps({"groups": groups}).encode())
+
+    cl_assign, cl_meta = labels_block([1, 0, -1], ["Cluster 1", "Cluster 2", "Cluster 10"])
+    t1_vals, t1_meta = labels_block([0, 1, 2], HOSTILE_LABELS[:3])
+    t2_vals, t2_meta = labels_block([4, -1, 3], HOSTILE_LABELS)
+
+    def factory(path, load_csr=True):
+        cl = _FakeCloupeBlocks(
+            index_block={
+                "Runs": [{"FormatVersion": "3.0.0"}],
+                "Matrices": [{"FormatVersion": "6.3.0", "BarcodeCount": 3,
+                              "CSRValues": {"ArraySize": int((dense != 0).sum())}}],
+                "Projections": [
+                    {"Name": "Spatial", "FormatVersion": "4.1.0", "MicronsPerPixel": 0.25},
+                    {"Name": "UMAP", "FormatVersion": "4.1.0"},
+                ],
+                "Clusterings": [{"Name": "Graph-based", "Assignments": cl_assign,
+                                 "Metadata": cl_meta}],
+            },
+            projections=[
+                {"name": "Spatial", "ndim": 3,
+                 "coordinates": [[10.123456789, 20.5, 30.25], [100.0, 200.0, 300.0], [32.0] * 3]},
+                {"name": "UMAP", "ndim": 2, "coordinates": [[1.5, 2.5, 0.0], [-1.0, 3.0, 0.0]]},
+            ],
+            runs=[{"Name": "FakeSample", "Metadata": {}}],
+            blocks=blocks,
+        )
+        cl.header = {"version": "9.0.0"}
+        cl.matrices = [{
+            "Barcodes": barcodes, "FeatureIds": feature_ids, "FeatureNames": feature_names,
+            "FeatureCount": len(feature_ids), "BarcodeCount": 3,
+            "CSR": scipy.sparse.csr_matrix(dense),
+        }]
+        cl.next_index_block = {"CellTracks": [
+            {"Name": "Pathologist, v2", "Metadata": t1_meta, "Values": t1_vals},
+            {"Name": "Region", "Metadata": t2_meta, "Values": t2_vals},
+        ]}
+        return cl
+
+    return factory
+
+
+@pytest.fixture
+def fake_cloupe(monkeypatch):
+    monkeypatch.setattr(extract_module, "Cloupe", _make_fake_full_cloupe())
+    return "fake.cloupe"
+
+
+def test_read_cloupe_counts_are_exact_int32_csc_without_synthetic_rows(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    assert isinstance(d, CloupeData)
+    assert d.counts.format == "csc" and d.counts.dtype == np.int32
+    assert d.counts.toarray().tolist() == [[1, 0, 2], [0, 3, 0], [4, 0, 5]]
+    assert d.feature_ids == ["G1", "G2", "MT-CO1"]
+    assert d.excluded_features == ["type_sum_Gene Expression", "genome_sum_GRCh38"]
+    # counts.T is the cells x genes CSR matrix AnnData wants, no copy needed
+    assert d.counts.T.format == "csr" and d.counts.T.shape == (3, 3)
+
+
+def test_read_cloupe_positions_are_full_precision(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    assert d.pxl_col.tolist() == [10.123456789, 20.5, 30.25]  # no 4-decimal rounding
+    assert d.pxl_row.tolist() == [100.0, 200.0, 300.0]
+    assert d.array_row.tolist() == [1, 3, 5] and d.array_col.tolist() == [2, 4, 6]
+    assert d.has_spatial
+    assert d.scalefactors["bin_size_um"] == 8.0
+
+
+def test_read_cloupe_excluded_barcode_is_nan_and_unlabelled(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    assert np.isnan(d.embeddings["UMAP"][2]).all()
+    assert d.in_secondary_analysis.tolist() == [True, True, False]
+    assert d.clusterings["Graph-based"].values() == ["Cluster 2", "Cluster 1", None]
+
+
+def test_read_cloupe_keeps_category_order_from_the_file(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    # File order, not a text sort ("Cluster 10" would sort before "Cluster 2")
+    assert d.clusterings["Graph-based"].categories == ["Cluster 1", "Cluster 2", "Cluster 10"]
+
+
+def test_read_cloupe_celltrack_labels_survive_exactly(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    assert list(d.celltracks) == ["Pathologist, v2", "Region"]
+    assert d.celltracks["Pathologist, v2"].values() == HOSTILE_LABELS[:3]
+    assert d.celltracks["Region"].values() == ["Ünïcødé ✓", None, "multi\nline"]
+    assert d.celltracks["Region"].categories == HOSTILE_LABELS
+
+
+def test_read_cloupe_records_provenance(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    assert d.format_info["provenance"]["sample_name"] == "FakeSample"
+    assert d.format_info["warnings"] == []
+
+
+def test_read_cloupe_refuses_non_integer_counts(monkeypatch):
+    bad = np.array([[1.5, 0, 0], [0, 1, 0], [0, 0, 1], [1.5, 1, 1], [1.5, 1, 1]])
+    monkeypatch.setattr(extract_module, "Cloupe", _make_fake_full_cloupe(values=bad))
+    with pytest.raises(ValueError, match="non-negative integers"):
+        read_cloupe("fake.cloupe", include_image=False, verbose=False)
+
+
+def test_write_cloupe_data_labels_round_trip_through_quoted_csv(fake_cloupe, tmp_path):
+    import csv as _csv
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    write_cloupe_data(d, str(tmp_path))
+    with open(tmp_path / "celltracks.csv", newline="", encoding="utf-8") as f:
+        rows = list(_csv.reader(f))
+    assert rows[0] == ["barcode", "Pathologist, v2", "Region"]
+    assert [r[1] for r in rows[1:]] == HOSTILE_LABELS[:3]
+    assert [r[2] for r in rows[1:]] == ["Ünïcødé ✓", "", "multi\nline"]
+    with open(tmp_path / "tissue_positions.csv", newline="") as f:
+        pos = list(_csv.reader(f))
+    assert pos[1][5] == "10.123456789"  # full precision on disk too
+
+
+def test_write_cloupe_data_matrix_round_trips(fake_cloupe, tmp_path):
+    import scipy.io as _sio
+    d = read_cloupe(fake_cloupe, include_image=False, verbose=False)
+    write_cloupe_data(d, str(tmp_path))
+    m = _sio.mmread(str(tmp_path / "matrix.mtx.gz"))
+    assert (m != d.counts).nnz == 0
+
+
+def test_labels_from_keys_maps_out_of_range_to_missing():
+    lab = Labels.from_keys([0, -1, 2, 5], ["a", "b", "c"])
+    assert lab.codes.tolist() == [0, -1, 2, -1]
+    assert lab.values() == ["a", None, "c", None]
+
+
+def test_spot_diam_from_index_matches_full_path_binned(fake_cloupe):
+    cl = extract_module.Cloupe(fake_cloupe)
+    assert _spot_diam_from_index(cl) == _spot_diam_from_spatial(get_spatial_projection(cl)) == 32.0
+
+
+def test_spot_diam_from_index_matches_full_path_cellseg():
+    centers = np.array([10.0, 20.0], dtype=np.float64).tobytes()
+    bi = np.array([0], dtype=np.int32).tobytes()
+    cs = {"MicronsPerPixel": 0.5, "RectCount": 1,
+          "Centers": {"Start": 0, "End": len(centers)},
+          "BarcodeIndices": {"Start": 100, "End": 100 + len(bi)}}
+    cl = _FakeCloupeCellSegs({"CellSegs": [cs]}, 1,
+                             {(0, len(centers)): centers, (100, 100 + len(bi)): bi})
+    cl.projections = []
+    assert _spot_diam_from_index(cl) == _spot_diam_from_spatial(get_spatial_projection(cl)) == 20.0
+
+
+# ---------------------------------------------------------------------------
+# Vendored Cloupe._read_array() (LOCAL modification): decompresses straight
+# into a preallocated buffer of the exact expected size.
+# ---------------------------------------------------------------------------
+
+import gzip as _gzip
+from cloupe_extract._vendor.cloupe import Cloupe as _VendoredCloupe
+
+
+def _cloupe_on_bytes(tmp_path, payload):
+    path = tmp_path / "blocks.bin"
+    path.write_bytes(b"\0" * 7 + payload)          # nonzero Start offset
+    cl = _VendoredCloupe.__new__(_VendoredCloupe)  # skip parsing a real file
+    cl.cloupe_path = str(path)
+    return cl, {"Start": 7, "End": 7 + len(payload)}
+
+
+def test_read_array_uncompressed(tmp_path):
+    arr = np.arange(10, dtype="<u8")
+    cl, info = _cloupe_on_bytes(tmp_path, arr.tobytes())
+    info["ArraySize"] = 10
+    assert np.array_equal(cl._read_array(info, "<u8"), arr)
+
+
+def test_read_array_gzip_larger_than_one_chunk(tmp_path, monkeypatch):
+    arr = np.random.default_rng(0).random(50_000)
+    cl, info = _cloupe_on_bytes(tmp_path, _gzip.compress(arr.tobytes()))
+    info["ArraySize"] = arr.size
+    monkeypatch.setattr(_VendoredCloupe, "_READ_CHUNK", 4096)  # ~100 chunks
+    out = cl._read_array(info, "<f8")
+    assert out.flags.writeable and np.array_equal(out, arr)
+
+
+def test_read_array_multi_member_gzip(tmp_path):
+    a, b = np.arange(1000, dtype="<f8"), np.arange(1000, 2500, dtype="<f8")
+    payload = _gzip.compress(a.tobytes()) + _gzip.compress(b.tobytes())
+    cl, info = _cloupe_on_bytes(tmp_path, payload)
+    info["ArraySize"] = 2500
+    assert np.array_equal(cl._read_array(info, "<f8"), np.concatenate([a, b]))
+
+
+def test_read_array_rejects_wrong_size(tmp_path):
+    cl, info = _cloupe_on_bytes(tmp_path, _gzip.compress(np.arange(10, dtype="<u8").tobytes()))
+    info["ArraySize"] = 11
+    with pytest.raises(ValueError, match="expected"):
+        cl._read_array(info, "<u8")
+    info["ArraySize"] = 9
+    with pytest.raises(ValueError, match="more than"):
+        cl._read_array(info, "<u8")
+
+
+def test_read_array_rejects_truncated_gzip(tmp_path):
+    full = _gzip.compress(np.random.default_rng(1).random(5000).tobytes())
+    cl, info = _cloupe_on_bytes(tmp_path, full[: len(full) // 2])
+    info["ArraySize"] = 5000
+    with pytest.raises((ValueError, EOFError)):
+        cl._read_array(info, "<f8")
+
+
+def test_read_array_many_members_is_fast(tmp_path):
+    # Real .cloupe array blocks are thousands of concatenated gzip members.
+    # A first version of _read_array() copied the remaining input at every
+    # member boundary -- quadratic, and it hung on the real CRC file while
+    # passing the 2-member test above. 5000 members must take well under a
+    # second, and decode exactly.
+    import time as _time
+    parts = [np.arange(i * 64, (i + 1) * 64, dtype="<u8") for i in range(5000)]
+    payload = b"".join(_gzip.compress(p.tobytes(), compresslevel=1) for p in parts)
+    cl, info = _cloupe_on_bytes(tmp_path, payload)
+    info["ArraySize"] = 5000 * 64
+    t0 = _time.perf_counter()
+    out = cl._read_array(info, "<u8")
+    assert _time.perf_counter() - t0 < 2.0
+    assert np.array_equal(out, np.arange(5000 * 64, dtype="<u8"))

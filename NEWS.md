@@ -2,6 +2,14 @@
 
 Work for the JBT manuscript revision; see `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Major change: no more intermediate files
+
+- **`cloupe_to_anndata()` builds the object in memory from `cloupe_extract.read_cloupe()`.** It no longer writes and re-reads MTX/CSV text. On the public CRC sample (217 M nonzero counts) on an M1 Pro it takes 11 s / 5.2 GB max RSS without the image and 18 s / 5.5 GB with it, where the text round trip took ~11 min and ~10 GB. The Kidney sample takes 7 s. The RSS includes `layers["counts"]`, a deliberate second copy of the counts. Checked against the official `filtered_feature_bc_matrix`: 0 of 9.37 billion CRC matrix entries differ (0 of 2.68 billion for Kidney).
+- **Labels arrive exactly as stored.** Cell tracks (Loupe Browser annotations) and Space Ranger clusterings are categoricals with the file's own category order (`Cluster 1, Cluster 2, ..., Cluster 10`, not a text sort). Labels with commas no longer split columns, and `"01"` no longer becomes `1`. Both had happened through the unquoted CSV and pandas type inference; reported by a JBT reviewer.
+- **Positions are full float64 precision**, identical to Space Ranger's `tissue_positions.parquet`; they were previously rounded to 4 decimals.
+- `outdir` / `keep_files` now only mean "also write the extracted files" (`cloupe_extract.write_cloupe_data()`); they're not needed to build the object.
+- `read_cloupe` is re-exported from `loupe2py`. New `anndata_from_cloupe_data()` builds the object from a `CloupeData`.
+
 ## Bug fixes
 
 - **The tissue image was misplaced relative to the spots by up to ~4 bins** (cloupe_extract's tile-stitching fix; see its `NEWS.md`). `adata.obsm['spatial']` was always correct; the image in `adata.uns['spatial']` was not. Re-extract any object made with an earlier version if you overlay spots on the image.

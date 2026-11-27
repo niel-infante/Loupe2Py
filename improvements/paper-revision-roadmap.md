@@ -10,7 +10,7 @@
 |---|---|
 | 0 — Logging | **DONE** 2026-11-27 |
 | 1 — Core correctness fixes | **DONE** 2026-11-27 (results below; both front ends checked end to end on Kidney) |
-| 2 — Remove text intermediates | Not started |
+| 2 — Remove text intermediates | **DONE** 2026-11-27 (results below; 664 s → 33 s in R, 0 differing matrix entries) |
 | 3 — Segmentation geometry | Not started |
 | 4 — Data-type coverage | Not started |
 | 5 — Reproduction package and validation numbers | Not started |
@@ -170,6 +170,35 @@ Copy the BaitBench `improvements/` pattern into `Loupe2Py/improvements/`:
 6. **Tests**: round-trip labels in both front ends: `01`, `Tumor, invasive`, embedded quotes and
    newlines, unicode, `NA`, `TRUE`, empty. Measure CRC run time and peak memory before and
    after, and report the numbers whatever they turn out to be.
+
+**Phase 2 results (2026-11-27):**
+- **Where the time went.** Profiling showed decompression and parsing take seconds. The 11 minutes
+  were the text round trip: ~3 GB of MTX written and gzipped at level 9 on one thread, then
+  re-parsed, with R's `ReadMtx` especially slow. Memory went to `struct.unpack` tuples (6.7 GB for
+  one 217M-element array).
+- **Speed and memory.** M1 Pro, CRC (217 M nnz, 516,880 bins), measured in isolation:
+
+  | | Before | After, no image | After, with image |
+  |---|---|---|---|
+  | `cloupe_to_seurat()` | 664 s / 10.4 GB max RSS (24.3 GB footprint), no image | **33 s / 7.2 GB** (10.7 GB footprint) | 45 s / 7.5 GB |
+  | `cloupe_to_anndata()` | ~11 min | **11 s / 5.2 GB** | 18 s / 5.5 GB |
+
+  Kidney (44 M nnz): Python 7–8 s / 2.6 GB; R 16–18 s / 3.2–3.8 GB. The time estimate fell
+  within its stated 0.5–2× range on both files. **Not yet compared against the standard readers
+  (Table 2)**: the old benchmark had `Load10X_Spatial()` at 34 s on CRC, so the R path is now
+  about level with it, and Python is faster.
+- **Full-matrix equality, through the new path**, against the official `filtered_feature_bc_matrix`:
+  CRC 0 of 9.37 billion entries differ, Kidney 0 of 2.68 billion; nnz identical. Total UMI is
+  identical when summed in integer or double. scanpy's float32 `.X` sums to 270,335,200 vs the
+  true 270,335,193, a float32 precision artefact, so **sum in int64 for Table 1**. CRC positions
+  match `tissue_positions.parquet` exactly (max |Δ| = 0; the previous 5e-5 was our 4-decimal CSV).
+- **A detour worth remembering.** A hand-rolled zlib loop for the preallocated decompression
+  passed its unit tests but hung on the real file. Real `.cloupe` array blocks are thousands of
+  concatenated gzip members, and copying the remaining input at each boundary was quadratic.
+  Fixed by `GzipFile.readinto()` into the preallocated buffer, with a 5,000-member regression
+  test. Unit tests built on fakes didn't represent the real member layout; time real files.
+- **reticulate's scipy→`dgCMatrix` conversion rejects int32 data**, so Loupe2R builds the
+  `dgCMatrix` from the three arrays itself, freeing each Python copy as it goes.
 
 ## Phase 3 — Segmentation geometry (D1)
 

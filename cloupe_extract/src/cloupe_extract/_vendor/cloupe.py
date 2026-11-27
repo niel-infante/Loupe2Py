@@ -1,7 +1,31 @@
 # ---------------------------------------------------------------------------
 # Vendored from cellgeni/cloupe (https://github.com/cellgeni/cloupe),
 # commit c0d0564545e163eea95ec24844ace03381786376 (2025-01-13), file
-# `cloupe/__init__.py`, unmodified except for this header comment.
+# `cloupe/__init__.py`.
+#
+# LOCAL MODIFICATIONS (2026-11-27, cloupe_extract after 0.4.0) -- the only
+# divergences from upstream, each marked "LOCAL:" below:
+#   1. Large arrays (projection coordinates, UMICounts, CSRValues,
+#      CSRPointers, CSRIndices) are decoded with np.frombuffer instead of
+#      struct.unpack. struct.unpack builds a Python tuple of boxed floats or
+#      ints: on a 217M-nonzero Visium HD matrix that is ~6.7 GB for the
+#      values array alone, and as much again for the indices. np.frombuffer
+#      is a zero-copy view of the decompressed bytes. Element types follow
+#      the index block's own Kind codes as already used upstream: 14 =
+#      float64 ('d'), 6 = uint64 ('Q'), little-endian. The CSR index arrays
+#      are then narrowed to int32 when they fit (they always do in practice;
+#      int64 otherwise), so scipy doesn't widen them itself.
+#      The three CSR arrays go through _read_array(), which decompresses
+#      into one preallocated buffer with bounded GzipFile.readinto() calls
+#      (GzipFile.read() briefly holds ~2x the output), and indices are read
+#      and narrowed before the values so their 8-byte buffer is freed first.
+#   2. No logging.basicConfig(level=DEBUG) at import time. Upstream
+#      configures the ROOT logger to DEBUG on import, which turned on every
+#      other library's debug output in any program that imported this
+#      package. Messages now go to a module logger.
+# Behavior is otherwise identical: same fields, same dtypes of values (CSR
+# values stay float64, as stored). Offered upstream: see
+# ../../../../improvements/upstream-cellgeni-frombuffer.md.
 #
 # Authors: Martin Prete <martin.prete@sanger.ac.uk> and
 #          Nithin Mathew Joseph <nj9@sanger.ac.uk>
@@ -31,8 +55,11 @@ import logging
 import os
 import struct
 
-# Set the logging level and message format
-logging.basicConfig(level=logging.DEBUG, format="[%(asctime)s][%(levelname)s] %(message)s")
+import numpy as np  # LOCAL: for np.frombuffer, see header
+
+# LOCAL: module logger instead of logging.basicConfig(level=logging.DEBUG)
+# on the root logger at import time -- see header.
+logger = logging.getLogger(__name__)
 
 
 class Cloupe(object):
@@ -67,29 +94,29 @@ class Cloupe(object):
             cloupe_path (str): Path to the `.cloupe` file.
         """
 
-        logging.debug(f"Cloupe file path: {cloupe_path}")
+        logger.debug(f"Cloupe file path: {cloupe_path}")
         self.cloupe_path = cloupe_path
 
         # read main header
-        logging.debug(f"Reading header...")
+        logger.debug(f"Reading header...")
         self.header = self.read_header()
-        logging.debug(f"Version {self.header['version']}")
+        logger.debug(f"Version {self.header['version']}")
 
         # index block will tell us where the data sections start/end
-        logging.debug(f"Reading indexBlock...")
+        logger.debug(f"Reading indexBlock...")
         self.index_block = self.read_block(
             start=self.header["indexBlock"]["Start"],
             end=self.header["indexBlock"]["End"],
             as_json=True,
         )
-        logging.debug(f"Format version {self.index_block['FormatVersion']}")
+        logger.debug(f"Format version {self.index_block['FormatVersion']}")
 
         # read Runs
         self.runs = []
-        logging.debug(f"Reading Runs...")
+        logger.debug(f"Reading Runs...")
         for run in self.index_block.get("Runs", []):
             r = run.copy()
-            logging.debug(f"Format version {r['FormatVersion']}")
+            logger.debug(f"Format version {r['FormatVersion']}")
             if run.get("Metadata", False):
                 r["Metadata"] = self.read_block(
                     start=run["Metadata"]["Start"],
@@ -97,14 +124,14 @@ class Cloupe(object):
                     as_json=True,
                 )
             else:
-                logging.debug(f"Runs don't have Metadata")
+                logger.debug(f"Runs don't have Metadata")
             self.runs.append(r)
 
         # read Metrics
         self.metrics = []
-        logging.debug(f"Reading Metrics...")
+        logger.debug(f"Reading Metrics...")
         for metric in self.index_block.get("Metrics", []):
-            logging.debug(f"Format version {metric['FormatVersion']}")
+            logger.debug(f"Format version {metric['FormatVersion']}")
             self.metrics.append(
                 self.read_block(
                     start=metric["Contents"]["Start"],
@@ -115,21 +142,21 @@ class Cloupe(object):
 
         # read Analyses
         self.analyses = []
-        logging.debug(f"Reading Analyses...")
+        logger.debug(f"Reading Analyses...")
         for analysis in self.index_block.get("Analyses", []):
-            logging.debug(f"Format version {analysis['FormatVersion']}")
+            logger.debug(f"Format version {analysis['FormatVersion']}")
             self.analyses.append(analysis)
 
         # read Projections
         self.projections = []
-        logging.debug(f"Reading Projections...")
+        logger.debug(f"Reading Projections...")
         for projection in self.index_block.get("Projections", []):
-            logging.debug(f"Projection name {projection['Name']}")
-            logging.debug(f"Format version {projection['FormatVersion']}")
+            logger.debug(f"Projection name {projection['Name']}")
+            logger.debug(f"Format version {projection['FormatVersion']}")
             try:
                 pname = projection["Name"]
                 cols, rows = tuple(projection["Dims"])
-                logging.debug(f"Dims ({cols} x {rows})")
+                logger.debug(f"Dims ({cols} x {rows})")
 
                 # read data block
                 pblock_bytes = self.read_block(
@@ -137,7 +164,8 @@ class Cloupe(object):
                     end=projection["Matrix"]["End"],
                 )
                 pblock_count = projection["Matrix"]["ArraySize"]
-                pblock = struct.unpack(f"{pblock_count}d", pblock_bytes)
+                # LOCAL: np.frombuffer instead of struct.unpack (see header)
+                pblock = np.frombuffer(pblock_bytes, dtype="<f8", count=pblock_count)
 
                 # read index block
                 # pindex_bytes = self.read_block(
@@ -156,11 +184,11 @@ class Cloupe(object):
                     }
                 )
             except Exception as e:
-                logging.debug(f"Projection '{projection['Name']}' error: {e}")
+                logger.debug(f"Projection '{projection['Name']}' error: {e}")
 
         # read Matrices
         self.matrices = []
-        logging.debug(f"Reading Matrices...")
+        logger.debug(f"Reading Matrices...")
         for matrix in self.index_block.get("Matrices", []):
             mtx = matrix.copy()
 
@@ -171,7 +199,7 @@ class Cloupe(object):
                 "FeatureSecondaryNames",
             ]:
                 if prop not in matrix:
-                    logging.debug(f"Matrix doesn't have property '{prop}'")
+                    logger.debug(f"Matrix doesn't have property '{prop}'")
                     continue
                 mblock = self.read_block(start=matrix[prop]["Start"], end=matrix[prop]["End"])
                 step = matrix[prop]["ArrayWidth"]
@@ -187,31 +215,30 @@ class Cloupe(object):
                 end=matrix["UMICounts"]["End"],
             )
             umicounts_count = matrix["UMICounts"]["ArraySize"]
-            mtx["UMICounts"] = struct.unpack(f"{umicounts_count}Q", umicounts_bytes)
+            # LOCAL: np.frombuffer instead of struct.unpack (see header)
+            mtx["UMICounts"] = np.frombuffer(umicounts_bytes, dtype="<u8", count=umicounts_count)
 
             # load the sparce matrix (CSR)
             if load_csr:
                 import scipy.sparse
 
-                # data
-                csr_values_bytes = self.read_block(
-                    start=matrix["CSRValues"]["Start"], end=matrix["CSRValues"]["End"]
-                )
-                csr_values = struct.unpack(f"{matrix['CSRValues']['ArraySize']}d", csr_values_bytes)
-                # indptr
-                csr_pointers_bytes = self.read_block(
-                    start=matrix["CSRPointers"]["Start"], end=matrix["CSRPointers"]["End"]
-                )
-                csr_pointers = struct.unpack(
-                    f"{matrix['CSRPointers']['ArraySize']}Q", csr_pointers_bytes
+                # LOCAL: read the CSR arrays with _read_array() (decompress
+                # straight into one preallocated buffer, see below) and in a
+                # memory-conscious order: indices first, narrowed to int32
+                # and their 8-byte decompressed buffer freed, *then* the
+                # float64 values. Upstream decodes values first and keeps
+                # every decompressed buffer alive at once.
+                idx_dtype = (
+                    np.int32
+                    if max(matrix["CSRValues"]["ArraySize"], matrix["BarcodeCount"]) < 2**31
+                    else np.int64
                 )
                 # indices
-                csr_indices_bytes = self.read_block(
-                    start=matrix["CSRIndices"]["Start"], end=matrix["CSRIndices"]["End"]
-                )
-                csr_indices = struct.unpack(
-                    f"{matrix['CSRIndices']['ArraySize']}Q", csr_indices_bytes
-                )
+                csr_indices = self._read_array(matrix["CSRIndices"], "<u8").astype(idx_dtype)
+                # indptr
+                csr_pointers = self._read_array(matrix["CSRPointers"], "<u8").astype(idx_dtype)
+                # data
+                csr_values = self._read_array(matrix["CSRValues"], "<f8")
 
                 # csr matrix is shaped Features x Barcodes
                 mtx["CSR"] = scipy.sparse.csr_matrix(
@@ -225,7 +252,7 @@ class Cloupe(object):
         self.has_celltracks = False
         self.celltracks = []
         if self.header["nextHeaderOffset"] != self.get_file_size():
-            logging.debug(f"Reading next header...")
+            logger.debug(f"Reading next header...")
             self.next_header = self.read_header(self.header["nextHeaderOffset"])
             self.next_index_block = self.read_block(
                 start=self.next_header["indexBlock"]["Start"],
@@ -233,11 +260,11 @@ class Cloupe(object):
                 as_json=True,
             )
             # now that we have the index block we get the 'userCreated' celltracks
-            logging.debug(f"Reading CellTracks")
+            logger.debug(f"Reading CellTracks")
             for celltrack in self.next_index_block["CellTracks"]:
                 self.has_celltracks = True
                 ct = celltrack.copy()
-                logging.debug(f'Celltrack {ct["Name"]}')
+                logger.debug(f'Celltrack {ct["Name"]}')
                 ct["Metadata"] = self.read_block(
                     start=celltrack["Metadata"]["Start"],
                     end=celltrack["Metadata"]["End"],
@@ -255,7 +282,7 @@ class Cloupe(object):
                         for gk in group_keys
                     ]
                 except Exception as e:
-                    logging.warning(f"Fail to get celltrack groups/values: {e}")
+                    logger.warning(f"Fail to get celltrack groups/values: {e}")
                     ct["Values"] = []
                 self.celltracks.append(ct)
 
@@ -302,6 +329,54 @@ class Cloupe(object):
         with gzip.GzipFile(fileobj=io.BytesIO(chunk)) as gz:
             return gz.read()
 
+    _READ_CHUNK = 1 << 26  # LOCAL: _read_array() output chunk, 64 MB
+
+    def _read_array(self, block_info, dtype):
+        """LOCAL: read one array block (index-block entry with Start, End,
+        ArraySize) as a numpy array of `dtype`.
+
+        A gzip-compressed block is decompressed into one preallocated
+        buffer of the exact expected size (ArraySize x itemsize), via
+        bounded GzipFile.readinto() calls. read_block() instead calls
+        GzipFile.read(), which assembles its whole output from a list of
+        chunks and so briefly holds about twice the decompressed size: on a
+        217M-nonzero matrix, several GB more than the data itself.
+        GzipFile still does the decompression, so multi-member streams (real
+        .cloupe array blocks are made of many concatenated gzip members) and
+        zero padding are handled exactly as read_block() handles them -- a
+        hand-rolled zlib loop that copied the remaining input at each
+        member boundary was quadratic on real files. A size mismatch raises
+        rather than returning a short or padded array.
+        """
+        dt = np.dtype(dtype)
+        count = block_info["ArraySize"]
+        nbytes = count * dt.itemsize
+        with open(self.cloupe_path, "rb") as f:
+            f.seek(block_info["Start"])
+            raw = f.read(block_info["End"] - block_info["Start"])
+        if raw[:2] != b"\x1f\x8b":
+            return np.frombuffer(raw, dtype=dt, count=count)
+
+        out = np.empty(nbytes, dtype=np.uint8)
+        view = memoryview(out)
+        pos = 0
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+            while pos < nbytes:
+                n = gz.readinto(view[pos:pos + self._READ_CHUNK])
+                if not n:
+                    raise ValueError(
+                        f"block at {block_info['Start']} decompressed to {pos} bytes, "
+                        f"expected {nbytes}"
+                    )
+                pos += n
+            if gz.read(1):
+                raise ValueError(
+                    f"block at {block_info['Start']} decompresses to more than "
+                    f"the expected {nbytes} bytes"
+                )
+        del raw, view
+        return out.view(dt)
+
     def read_block(self, start, end, as_json=False, verbose=False):
         """
         Reads a block of data from the file.
@@ -316,13 +391,13 @@ class Cloupe(object):
         """
         with open(self.cloupe_path, "rb") as f:
             if verbose:
-                logging.debug(f"reading block [{start} : {end}]")
+                logger.debug(f"reading block [{start} : {end}]")
             f.seek(start)
             read_size = end - start
             block = f.read(read_size)
             if block[:2] == b"\x1f\x8b":
                 if verbose:
-                    logging.debug("compress block")
+                    logger.debug("compress block")
                 block = self.decompress(block)
             if as_json:
                 return json.loads(block.decode("utf-8", errors="replace"))

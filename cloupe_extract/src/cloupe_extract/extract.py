@@ -1,63 +1,70 @@
 """
-Extract data from 10x Genomics .cloupe files into a set of generic,
-SpaceRanger-convention-like intermediate files.
+Read 10x Genomics .cloupe files: count matrix, spatial positions, tissue
+image, embeddings, Space Ranger clusterings and Loupe Browser annotations.
 
 Usage (library):
-    from cloupe_extract.extract import extract_cloupe
+    from cloupe_extract import read_cloupe
+    data = read_cloupe("sample.cloupe")      # CloupeData, all in memory
+
+    # Or write the same data out as Space Ranger-convention files:
+    from cloupe_extract import extract_cloupe
     extract_cloupe("sample.cloupe", "/path/to/outdir")
 
-    # If the file reports an unvalidated internal format version, the call
-    # above raises UnvalidatedFormatVersionError instead of guessing. Opt in
-    # to the old warn-and-proceed behavior explicitly:
-    extract_cloupe("sample.cloupe", "/path/to/outdir", version_check=False)
+    # If the file reports an unvalidated internal format version, both raise
+    # UnvalidatedFormatVersionError instead of guessing. Opt in to
+    # warn-and-proceed explicitly:
+    read_cloupe("sample.cloupe", version_check=False)
 
-    # The tissue image (if include_image=True, the default) is reconstructed
-    # at ~4 output pixels per bin by default, not native resolution -- large
+    # The tissue image (include_image=True, the default) is reconstructed at
+    # ~4 output pixels per bin by default, not native resolution -- large
     # capture areas can be multi-billion-pixel at native, a real crash risk
-    # both here and for downstream consumers. Pass px_per_bin=None for the
-    # old, only behavior (full native resolution); px_per_bin=<a different
-    # number> for a different fast/small vs. higher-fidelity tradeoff.
-    extract_cloupe("sample.cloupe", "/path/to/outdir", px_per_bin=None)
+    # both here and for downstream consumers. px_per_bin=None gives full
+    # native resolution; stitch_tiles(..., region=...) reconstructs just a
+    # window of it.
 
 Usage (CLI):
     python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check] [--px-per-bin=<N>|native]
 
-Outputs written to outdir:
-    matrix.mtx.gz           - sparse count matrix (Market Exchange format)
-    barcodes.tsv.gz          - barcode list (one per line)
-    features.tsv.gz          - feature table (id, name, type)
-    tissue_positions.csv     - spatial coordinates
-    scalefactors_json.json   - scale factors for image alignment
-    tissue_hires_image.png   - stitched tissue image (if tiles present)
-    projections.csv          - UMAP and other embeddings (NA for barcodes
-                                Space Ranger excluded from secondary analysis)
-    clusterings.csv          - Spaceranger graph and k-means cluster labels
-                                (NA for the same excluded barcodes)
-    celltracks.csv           - user-created annotations (if any)
-    format_info.json         - detected .cloupe format versions + any
-                                unvalidated-version warnings (written even
-                                when version_check=True raises, so the
-                                detected versions are still on record), plus
-                                "provenance": what the file records about its
-                                own origin (see read_provenance())
+read_cloupe() returns a CloupeData (see cloupe_extract.model); it is what
+loupe2py (Python, AnnData) and Loupe2R (R, Seurat, via reticulate) both
+build their objects from. Up to 0.4.0 both instead re-read text files
+written by extract_cloupe(), which was slow (minutes for a large matrix),
+lossy (positions rounded to 4 decimals) and fragile (unquoted CSV,
+type-inferred re-reads). Files written by extract_cloupe() /
+write_cloupe_data():
 
-Requires: scipy, numpy, Pillow. The .cloupe binary parser (cellgeni/cloupe)
-is vendored in cloupe_extract._vendor.cloupe -- no external install or path
-configuration needed.
+    matrix.mtx.gz            sparse count matrix (Market Exchange format)
+    barcodes.tsv.gz          barcode list (one per line)
+    features.tsv.gz          feature table (id, name, type)
+    tissue_positions.csv     spatial coordinates (full precision)
+    scalefactors_json.json   scale factors for image alignment
+    tissue_hires_image.png   stitched tissue image (if tiles present)
+    projections.csv          UMAP and other embeddings (empty for barcodes
+                             Space Ranger excluded from secondary analysis)
+    clusterings.csv          Space Ranger graph and k-means cluster labels
+                             (empty for the same excluded barcodes)
+    celltracks.csv           user-created annotations (if any)
+    format_info.json         detected .cloupe format versions, any
+                             unvalidated-version warnings (written even when
+                             version_check=True raises), and "provenance":
+                             what the file records about its own origin
+
+Requires: numpy, scipy, Pillow. The .cloupe binary parser (cellgeni/cloupe)
+is vendored in cloupe_extract._vendor.cloupe, with documented local
+modifications -- no external install or path configuration needed.
 
 This module is deliberately framework-agnostic: it has no knowledge of
-Seurat, AnnData, or any other downstream object model. loupe2py (Python,
-AnnData) and Loupe2R (R, Seurat, via reticulate) both depend on this
-package and build on top of it by reading the files it writes.
+Seurat, AnnData, or any other downstream object model.
 """
 
+import csv
 import gzip
 import io
 import json
 import os
 import re
-import struct
 import sys
+import time
 
 import numpy as np
 import scipy.io
@@ -70,6 +77,7 @@ except ImportError:
     _HAS_PILLOW = False
 
 from ._vendor.cloupe import Cloupe
+from .model import CloupeData, Labels
 
 
 # ---------------------------------------------------------------------------
@@ -432,8 +440,9 @@ def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.
       full-size copies at once). This is an approximation, not a profiled
       measurement.
     - r_reload_peak_gb: the tighter constraint in practice, downstream in
-      Loupe2R -- png::readPNG() expands every pixel channel to an R double
-      (8 bytes), so this is (final width x height x 3 channels x 8 bytes).
+      Loupe2R, which holds the image as an R double array (8 bytes per
+      pixel channel; converted from Python in row blocks, so the final array
+      is the peak): final width x height x 3 channels x 8 bytes.
 
     Parameters
     ----------
@@ -489,7 +498,7 @@ def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.
 
     img_w, img_h = img_dims
     levels = sorted({int(k.split("/")[0]) for k in tiles})
-    spot_diam = _spot_diam_from_spatial(get_spatial_projection(cl))
+    spot_diam = _spot_diam_from_index(cl)
 
     results = []
     for ppb in px_per_bin:
@@ -752,6 +761,28 @@ def _spot_diam_from_spatial(spatial):
     return 1.0
 
 
+def _spot_diam_from_index(cloupe_obj):
+    """Same value as _spot_diam_from_spatial(get_spatial_projection(cl)),
+    from index metadata alone: for cell-segmentation files it needs only
+    MicronsPerPixel, not the per-cell positions, so it skips parsing every
+    cell polygon (several seconds on a ~150k-cell file)."""
+    projections = getattr(cloupe_obj, "projections", None) or []
+    spatial = next((p for p in projections if p["name"] == "Spatial"), None)
+    if spatial is not None:
+        mpp = next((p.get("MicronsPerPixel") for p in cloupe_obj.index_block.get("Projections", [])
+                    if p.get("Name") == "Spatial"), None)
+        coords = spatial["coordinates"]
+        return _spot_diam_from_spatial({
+            "bin_size_px": coords[2][0] if len(coords) > 2 else None,
+            "microns_per_pixel": mpp,
+        })
+    cell_segs = cloupe_obj.index_block.get("CellSegs") or []
+    mpp = cell_segs[0].get("MicronsPerPixel") if cell_segs else None
+    return _spot_diam_from_spatial(
+        {"bin_size_px": None, "microns_per_pixel": mpp} if mpp else None
+    )
+
+
 # ---------------------------------------------------------------------------
 # array_row / array_col
 # ---------------------------------------------------------------------------
@@ -793,14 +824,15 @@ def parse_array_position(barcode, pxl_row, pxl_col, bin_px):
 # Clusterings
 # ---------------------------------------------------------------------------
 
-def read_clusterings(cloupe_obj):
-    """Return dict: clustering_name -> list of cluster labels (str, or None).
+def read_clustering_labels(cloupe_obj):
+    """Space Ranger clusterings as {name: Labels}, in file order.
 
-    None marks a barcode with no assignment (a group key outside the
-    clustering's groups list, -1 in practice). These are exactly the
-    barcodes Space Ranger excluded from secondary analysis: on the public
-    CRC sample all 517 of them are unassigned in all 10 clusterings, and
-    they are the same 517 barcodes absent from the official
+    Codes index each clustering's own `groups` list (so categories stay in
+    the file's order: "Cluster 1", "Cluster 2", ..., "Cluster 10"). Any key
+    outside that list -- -1 in practice -- is missing (code -1). These are
+    exactly the barcodes Space Ranger excluded from secondary analysis: on
+    the public CRC sample all 517 of them are unassigned in all 10
+    clusterings, and they are the same 517 barcodes absent from the official
     analysis/clustering/*/clusters.csv and the official UMAP. Up to 0.4.0
     they were labelled "Unassigned", which made them look like an extra
     cluster; Space Ranger's own output omits them.
@@ -812,24 +844,54 @@ def read_clusterings(cloupe_obj):
         if not assign_info:
             continue
         try:
-            raw = cloupe_obj.read_block(
-                assign_info["Start"], assign_info["End"]
-            )
-            n = assign_info["ArraySize"]
-            keys = struct.unpack(f"{n}h", raw)
-
+            raw = cloupe_obj.read_block(assign_info["Start"], assign_info["End"])
+            keys = np.frombuffer(raw, dtype="<i2", count=assign_info["ArraySize"])
             meta = cloupe_obj.read_block(
                 cl["Metadata"]["Start"], cl["Metadata"]["End"], as_json=True
             )
-            groups = meta.get("groups", [])
-
-            labels = [
-                groups[k] if (k >= 0 and k < len(groups)) else None
-                for k in keys
-            ]
-            result[name] = labels
+            result[name] = Labels.from_keys(keys, meta.get("groups", []))
         except Exception as exc:
             print(f"[cloupe] Warning: could not read clustering '{name}': {exc}",
+                  flush=True)
+    return result
+
+
+def read_clusterings(cloupe_obj):
+    """Space Ranger clusterings as {name: list of str labels, None where
+    unassigned}. See read_clustering_labels() for the codes form."""
+    return {name: labels.values()
+            for name, labels in read_clustering_labels(cloupe_obj).items()}
+
+
+def read_celltrack_labels(cloupe_obj):
+    """User-created Loupe Browser cell tracks (annotations) as {name: Labels}.
+
+    Loupe Browser saves these in a second index block appended after the
+    pipeline's own data (the vendored parser's `next_index_block`). They are
+    decoded here from the raw int16 group keys against each track's own
+    `groups` list, rather than taken from the vendored parser's
+    pre-converted strings, so that a missing label is a real missing value
+    (code -1) instead of the string "UNASSIGNED", which a user could also
+    have typed as a group name. Every label string is kept exactly as
+    stored -- this is the data users most often need to carry out of Loupe
+    Browser intact (commas, leading zeros, quotes, unicode included).
+    """
+    result = {}
+    nib = getattr(cloupe_obj, "next_index_block", None) or {}
+    for ct in nib.get("CellTracks", []) or []:
+        name = ct.get("Name", "CellTrack")
+        try:
+            meta = cloupe_obj.read_block(
+                ct["Metadata"]["Start"], ct["Metadata"]["End"], as_json=True
+            )
+            raw = cloupe_obj.read_block(ct["Values"]["Start"], ct["Values"]["End"])
+            keys = np.frombuffer(raw, dtype="<i2", count=ct["Values"]["ArraySize"])
+            if name in result:
+                print(f"[cloupe] Warning: duplicate cell track name '{name}'; "
+                      "keeping the later one", flush=True)
+            result[name] = Labels.from_keys(keys, meta.get("groups", []))
+        except Exception as exc:
+            print(f"[cloupe] Warning: could not read cell track '{name}': {exc}",
                   flush=True)
     return result
 
@@ -942,30 +1004,430 @@ def exclude_synthetic_totals(feature_ids, feature_names, csr):
     real_mask = np.array([
         not (fid.startswith("type_sum_") or fid.startswith("genome_sum_"))
         for fid in feature_ids
-    ])
+    ], dtype=bool)
     if real_mask.all():
         return feature_ids, feature_names, csr, []
 
     excluded = [fid for fid, keep in zip(feature_ids, real_mask) if not keep]
     feature_ids = [fid for fid, keep in zip(feature_ids, real_mask) if keep]
     feature_names = [fn for fn, keep in zip(feature_names, real_mask) if keep]
+
+    n_keep = int(real_mask.sum())
+    if scipy.sparse.isspmatrix_csr(csr) and real_mask[:n_keep].all():
+        # The usual layout: the synthetic rows are a contiguous suffix. Drop
+        # them as zero-copy views of the CSR arrays instead of boolean row
+        # indexing, which would copy a matrix of hundreds of millions of
+        # entries just to remove its last couple of rows.
+        end = int(csr.indptr[n_keep])
+        kept = scipy.sparse.csr_matrix(
+            (csr.data[:end], csr.indices[:end], csr.indptr[:n_keep + 1]),
+            shape=(n_keep, csr.shape[1]),
+        )
+        return feature_ids, feature_names, kept, excluded
     return feature_ids, feature_names, csr[real_mask, :], excluded
 
 
 # ---------------------------------------------------------------------------
-# Main extraction function
+# Progress reporting and run-time estimate
 # ---------------------------------------------------------------------------
 
+# Empirical cost model for read_cloupe(), calibrated on an Apple M1 Pro
+# laptop against the two public validation files (see _estimate_seconds()).
+# Deliberately coarse: it exists to replace the old "(may take several
+# minutes)" message, which a JBT reviewer rightly called uninformative.
+_SEC_PER_NONZERO = 4.5e-8
+_SEC_PER_BARCODE = 2.0e-6
+_SEC_PER_IMAGE_TILE = 8.5e-3
+_SEC_PER_SEGMENTED_CELL = 3.0e-5
+_SEC_FIXED = 1.0
+
+
+def _estimate_seconds(nnz, n_barcodes, n_image_tiles, n_cells=0):
+    """Rough wall-clock estimate for read_cloupe() from cheap index-block
+    metadata: the count matrix's nonzero entries, the barcode count, the
+    number of image tiles that will be decoded, and (cell-segmentation
+    files) the number of cell polygons to parse."""
+    return (_SEC_FIXED + _SEC_PER_NONZERO * nnz + _SEC_PER_BARCODE * n_barcodes
+            + _SEC_PER_IMAGE_TILE * n_image_tiles + _SEC_PER_SEGMENTED_CELL * n_cells)
+
+
+def _fmt_duration(sec):
+    if sec < 90:
+        return f"{max(1, round(sec))} s"
+    return f"{sec / 60:.1f} min"
+
+
+class _Progress:
+    """Prints "[cloupe] <step> ... done (1.2 s)" lines when verbose."""
+
+    def __init__(self, verbose):
+        self.verbose = verbose
+        self.t0 = time.perf_counter()
+        self._step_t = None
+
+    def say(self, msg):
+        if self.verbose:
+            print(f"[cloupe] {msg}", flush=True)
+
+    def start(self, step):
+        self._step_t = time.perf_counter()
+        if self.verbose:
+            print(f"[cloupe] {step} ...", end="", flush=True)
+
+    def done(self, extra=""):
+        if self.verbose:
+            dt = time.perf_counter() - self._step_t
+            print(f" done ({dt:.1f} s){extra}", flush=True)
+
+    def total(self):
+        return time.perf_counter() - self.t0
+
+
+def _count_image_tiles(cloupe_obj, img_dims, spot_diam, include_image, px_per_bin):
+    """How many tiles stitch_tiles() would decode for this request."""
+    if not include_image:
+        return 0
+    tile_sets = cloupe_obj.index_block.get("SpatialImageTiles", [])
+    if not tile_sets or not tile_sets[0].get("Tiles") or not img_dims:
+        return 0
+    tiles = tile_sets[0]["Tiles"]
+    levels = sorted({int(k.split("/")[0]) for k in tiles})
+    target = target_image_size(img_dims, spot_diam, px_per_bin)
+    src_level, _, _, _ = _select_pyramid_level(
+        img_dims[0], img_dims[1], levels, target_size=target
+    )
+    return sum(1 for k in tiles if k.startswith(f"{src_level}/"))
+
+
+# ---------------------------------------------------------------------------
+# Main entry point: read a .cloupe file into memory
+# ---------------------------------------------------------------------------
+
+def _format_error(cloupe_path, fmt_info, hint):
+    err = UnvalidatedFormatVersionError(
+        f"{os.path.basename(cloupe_path)} reports .cloupe format version(s) "
+        "that have not been validated against real paired SpaceRanger "
+        "output:\n" + "\n".join(f"  - {w}" for w in fmt_info["warnings"]) +
+        "\nThe parser may still be correct -- it just hasn't been checked "
+        "for this specific version combination. Pass version_check=False "
+        "to proceed anyway; you are then responsible for independently "
+        "verifying the result before trusting it." + hint
+    )
+    err.format_info = fmt_info
+    return err
+
+
+def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0,
+                verbose=True):
+    """Read everything this package extracts from a .cloupe file, in memory.
+
+    This is the path both downstream packages use (loupe2py builds an
+    AnnData from the result directly; Loupe2R reaches it through
+    reticulate). Nothing is written to disk. extract_cloupe() is the same
+    read followed by writing the result out as files.
+
+    Parameters
+    ----------
+    cloupe_path : str
+    include_image : bool
+        Stitch and return the tissue image (CloupeData.image).
+    version_check : bool
+        If True (default), raise UnvalidatedFormatVersionError before
+        reading any data when the file's internal format version(s) fall
+        outside _TESTED_VERSIONS. The exception carries the detected
+        versions as `.format_info`. Pass False to proceed anyway (a warning
+        is printed and recorded in CloupeData.format_info); you are then
+        responsible for independently verifying the result.
+    px_per_bin : float or None
+        Tissue-image resolution as output pixels per bin; see
+        extract_cloupe(). None means full native resolution.
+    verbose : bool
+        Print an up-front time estimate and per-step progress.
+
+    Returns
+    -------
+    CloupeData (see cloupe_extract.model)
+    """
+    if px_per_bin is not None and px_per_bin <= 0:
+        raise ValueError(
+            f"px_per_bin must be > 0 (or None for native resolution), got {px_per_bin}"
+        )
+    prog = _Progress(verbose)
+    name = os.path.basename(cloupe_path)
+
+    # Cheap first pass (index metadata, projections; no count matrix): check
+    # format versions before reading anything heavy, and size the job.
+    light = Cloupe(cloupe_path, load_csr=False)
+    fmt_info = check_format_version(light)
+    fmt_info["provenance"] = read_provenance(light)
+    for w in fmt_info["warnings"]:
+        print(f"[cloupe] WARNING: {w}", flush=True)
+    if fmt_info["warnings"] and version_check:
+        raise _format_error(cloupe_path, fmt_info, "")
+
+    mtx_meta = light.index_block["Matrices"][0]
+    nnz = int(mtx_meta["CSRValues"]["ArraySize"])
+    n_barcodes = int(mtx_meta["BarcodeCount"])
+    spot_diam = _spot_diam_from_index(light)
+    img_dims = None
+    for ts in light.index_block.get("SpatialImageTiles", []):
+        img_dims = ts.get("Dims")
+        break
+    n_tiles = _count_image_tiles(light, img_dims, spot_diam, include_image, px_per_bin)
+    is_cellseg = (not any(p["name"] == "Spatial" for p in light.projections)
+                  and bool(light.index_block.get("CellSegs")))
+    est = _estimate_seconds(nnz, n_barcodes, n_tiles,
+                            n_cells=n_barcodes if is_cellseg else 0)
+    prog.say(f"Reading {name}: {nnz:,} nonzero counts, {n_barcodes:,} barcodes"
+             + (f", {n_tiles:,} image tiles" if n_tiles else "")
+             + f" (estimated {_fmt_duration(est * 0.5)}-{_fmt_duration(est * 2)}"
+             " on a laptop)")
+
+    # Count matrix.
+    prog.start("Reading count matrix")
+    cl = Cloupe(cloupe_path, load_csr=True)
+    matrix = cl.matrices[0]
+    barcodes = list(matrix["Barcodes"])
+    feature_ids = list(matrix["FeatureIds"])
+    feature_names = list(matrix["FeatureNames"])
+    n_features = matrix["FeatureCount"]
+
+    # Structural sanity checks: catch a mis-parsed file (wrong offsets from
+    # an unexpected format revision) as an immediate, specific error rather
+    # than a downstream object that looks fine until someone notices the
+    # biology is wrong.
+    assert len(feature_ids) == n_features, \
+        f"FeatureCount ({n_features}) != len(FeatureIds) ({len(feature_ids)})"
+    assert len(feature_names) == n_features, \
+        f"FeatureCount ({n_features}) != len(FeatureNames) ({len(feature_names)})"
+    assert len(barcodes) == n_barcodes, \
+        f"BarcodeCount ({n_barcodes}) != len(Barcodes) ({len(barcodes)})"
+    assert matrix["CSR"].shape == (n_features, n_barcodes), \
+        f"CSR shape {matrix['CSR'].shape} != (FeatureCount, BarcodeCount) ({n_features}, {n_barcodes})"
+
+    feature_ids, feature_names, csr, excluded = exclude_synthetic_totals(
+        feature_ids, feature_names, matrix.pop("CSR")
+    )
+    # Values are stored as float64 but are integral UMI counts; convert once
+    # (halves their memory) and refuse rather than truncate if that ever
+    # stops being true.
+    # The range check needs no temporary array; the integrality check
+    # compares against the int32 copy we need anyway (a floor() copy would
+    # cost another full float64 array, 1.7 GB on CRC).
+    values = csr.data
+    not_counts = ValueError(
+        f"{name}: count matrix values are not non-negative integers < 2^31; "
+        "refusing to convert them to integer counts"
+    )
+    if values.size and not (values.min() >= 0 and values.max() < 2**31):
+        raise not_counts
+    int_values = values.astype(np.int32)
+    if not np.array_equal(int_values, values):
+        raise not_counts
+    csr = scipy.sparse.csr_matrix((int_values, csr.indices, csr.indptr), shape=csr.shape)
+    del values, int_values
+    counts = csr.tocsc()
+    del csr
+    prog.done(f": {len(feature_ids):,} features x {n_barcodes:,} barcodes")
+    if excluded:
+        prog.say(f"Excluded {len(excluded)} synthetic total row(s): {excluded}")
+
+    # Positions (for cell-segmentation files: the true area centroid of
+    # every cell polygon -- the slow part of those files).
+    prog.start("Reading spatial positions")
+    spatial = get_spatial_projection(cl)
+    has_spatial = spatial is not None
+    if has_spatial:
+        pxl_col = np.array(spatial["pxl_col"], dtype=np.float64)
+        pxl_row = np.array(spatial["pxl_row"], dtype=np.float64)
+        assert len(pxl_col) == n_barcodes and len(pxl_row) == n_barcodes, \
+            "Spatial projection coordinate count does not match BarcodeCount"
+    else:
+        pxl_col = np.full(n_barcodes, np.nan)
+        pxl_row = np.full(n_barcodes, np.nan)
+    mpp = spatial["microns_per_pixel"] if spatial else None
+    bin_px = spatial["bin_size_px"] if spatial else None
+    arr = [parse_array_position(bc, pr, pc, bin_px)
+           for bc, pr, pc in zip(barcodes, pxl_row.tolist(), pxl_col.tolist())]
+    array_row = np.fromiter((a[0] for a in arr), dtype=np.int32, count=n_barcodes)
+    array_col = np.fromiter((a[1] for a in arr), dtype=np.int32, count=n_barcodes)
+    del arr
+    prog.done("" if has_spatial else ": none in this file")
+
+    # Tissue image. Stitched (and, by default, downsampled) before the scale
+    # factors below, so tissue_hires_scalef can describe the image actually
+    # produced.
+    image = None
+    if include_image:
+        prog.start("Stitching tissue image")
+        target_size = target_image_size(img_dims, spot_diam, px_per_bin)
+        img = stitch_tiles(cl, target_size=target_size)
+        if img is None:
+            prog.done(": no image tiles found (or Pillow unavailable)")
+        else:
+            image = np.asarray(img, dtype=np.uint8)
+            prog.done(f": {img.size[0]}x{img.size[1]} px")
+            del img
+
+    # Scale factors (Space Ranger scalefactors_json.json convention).
+    #
+    # tissue_hires_scalef/tissue_lowres_scalef are both set to the SAME
+    # value, computed from the actual stitched image: this package only ever
+    # extracts ONE raster, registered under both keys, so both describe that
+    # raster's relationship to the native full-res pixel space of
+    # pxl_row/pxl_col. 1.0 when there is no image or it is native resolution.
+    hires_sf = (image.shape[1] / img_dims[0]) if (image is not None and img_dims) else 1.0
+    sf = {
+        "tissue_hires_scalef": hires_sf,
+        "tissue_lowres_scalef": hires_sf,
+        "fiducial_diameter_fullres": spot_diam,
+        "spot_diameter_fullres": spot_diam,
+        "microns_per_pixel": mpp,
+        "bin_size_um": (mpp * bin_px) if (mpp and bin_px) else None,
+    }
+    if img_dims:
+        sf["image_width_px"] = img_dims[0]
+        sf["image_height_px"] = img_dims[1]
+
+    # Embeddings, clusterings, user annotations.
+    embeddings = get_embeddings(cl)
+    in_secondary = in_secondary_analysis(embeddings, n_barcodes)
+    n_excl = int((~in_secondary).sum())
+    if n_excl:
+        prog.say(f"{n_excl:,} barcode(s) were excluded from Space Ranger's secondary "
+                 "analysis: NaN embeddings, no cluster labels")
+    clusterings = read_clustering_labels(cl)
+    celltracks = read_celltrack_labels(cl)
+    if celltracks:
+        prog.say(f"Found {len(celltracks)} user cell track(s): {list(celltracks)}")
+
+    prog.say(f"Read {name} in {_fmt_duration(prog.total())}")
+    return CloupeData(
+        counts=counts,
+        barcodes=barcodes,
+        feature_ids=feature_ids,
+        feature_names=feature_names,
+        feature_types=["Gene Expression"] * len(feature_ids),
+        pxl_row=pxl_row,
+        pxl_col=pxl_col,
+        array_row=array_row,
+        array_col=array_col,
+        has_spatial=has_spatial,
+        scalefactors=sf,
+        image=image,
+        embeddings=embeddings,
+        in_secondary_analysis=in_secondary,
+        clusterings=clusterings,
+        celltracks=celltracks,
+        format_info=fmt_info,
+        excluded_features=excluded,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Writing the result out as files (CLI / debugging / interchange)
+# ---------------------------------------------------------------------------
+
+def _num(v):
+    """Shortest exact (round-trip) text for a float, or "" for NaN/None."""
+    if v is None or not np.isfinite(v):
+        return ""
+    return repr(float(v))
+
+
 def _fmt_num(v, decimals):
-    """Fixed-point number for the CSV writers, or NA for NaN/None (NA is
-    read as missing by both pandas.read_csv and R's read.csv defaults)."""
+    """Fixed-point number, or NA for NaN/None. Kept for compatibility; the
+    writers below use _num() (full precision, empty for missing)."""
     if v is None or not np.isfinite(v):
         return "NA"
     return f"{v:.{decimals}f}"
 
 
+def _write_labels_csv(path, barcodes, columns):
+    """columns: {name: Labels}. Proper CSV quoting (commas, quotes and
+    newlines inside labels survive); a missing label is an empty field."""
+    names = list(columns)
+    values = [columns[n].values() for n in names]
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, quoting=csv.QUOTE_MINIMAL)
+        w.writerow(["barcode"] + names)
+        for i, bc in enumerate(barcodes):
+            w.writerow([bc] + ["" if v[i] is None else v[i] for v in values])
+
+
+def write_cloupe_data(data, outdir):
+    """Write a CloupeData out as Space Ranger-convention files in outdir.
+
+    These files are a convenience export (CLI use, interchange, debugging);
+    neither loupe2py nor Loupe2R reads them back any more. Up to 0.4.0 they
+    were the only path, and lossy: positions rounded to 4 decimals and
+    unquoted CSV. Now: full-precision numbers, properly quoted CSV (labels
+    with commas, quotes or newlines survive), and missing values as empty
+    fields. Reading them back with type inference (pandas.read_csv or R's
+    read.csv defaults) can still turn a label like "01" into the number 1;
+    read label columns as strings, or use read_cloupe() instead.
+
+    Files: matrix.mtx.gz, barcodes.tsv.gz, features.tsv.gz (10x layout),
+    tissue_positions.csv, scalefactors_json.json, tissue_hires_image.png (if
+    an image was read), projections.csv, clusterings.csv, celltracks.csv
+    (each only if non-empty), format_info.json.
+    """
+    os.makedirs(outdir, exist_ok=True)
+
+    # gzip level 1: these are large, and level 9 (Python's default) took
+    # minutes on a 217M-nonzero matrix for a few percent smaller output.
+    with gzip.open(os.path.join(outdir, "matrix.mtx.gz"), "wb", compresslevel=1) as f:
+        scipy.io.mmwrite(f, data.counts)
+    with gzip.open(os.path.join(outdir, "barcodes.tsv.gz"), "wt", compresslevel=1) as f:
+        f.write("\n".join(data.barcodes) + "\n")
+    with gzip.open(os.path.join(outdir, "features.tsv.gz"), "wt", compresslevel=1) as f:
+        for fid, fname, ftype in zip(data.feature_ids, data.feature_names, data.feature_types):
+            f.write(f"{fid}\t{fname}\t{ftype}\n")
+
+    with open(os.path.join(outdir, "tissue_positions.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["barcode", "in_tissue", "array_row", "array_col",
+                    "pxl_row_in_fullres", "pxl_col_in_fullres"])
+        for bc, ar, ac, pr, pc in zip(data.barcodes, data.array_row.tolist(),
+                                      data.array_col.tolist(), data.pxl_row.tolist(),
+                                      data.pxl_col.tolist()):
+            w.writerow([bc, 1, ar, ac, _num(pr), _num(pc)])
+
+    with open(os.path.join(outdir, "scalefactors_json.json"), "w") as f:
+        json.dump(data.scalefactors, f, indent=2)
+
+    if data.image is not None and _HAS_PILLOW:
+        Image.fromarray(data.image, "RGB").save(os.path.join(outdir, "tissue_hires_image.png"))
+
+    if data.embeddings:
+        with open(os.path.join(outdir, "projections.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            header = ["barcode"]
+            for pname, coords in data.embeddings.items():
+                header += [f"{pname}_{d + 1}" for d in range(coords.shape[1])]
+            w.writerow(header)
+            stacked = np.column_stack(list(data.embeddings.values()))
+            for bc, row in zip(data.barcodes, stacked.tolist()):
+                w.writerow([bc] + [_num(v) for v in row])
+
+    if data.clusterings:
+        _write_labels_csv(os.path.join(outdir, "clusterings.csv"), data.barcodes,
+                          data.clusterings)
+    if data.celltracks:
+        _write_labels_csv(os.path.join(outdir, "celltracks.csv"), data.barcodes,
+                          data.celltracks)
+
+    with open(os.path.join(outdir, "format_info.json"), "w") as f:
+        json.dump(data.format_info, f, indent=2)
+    return outdir
+
+
 def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, px_per_bin=4.0):
-    """Extract everything from a .cloupe file into outdir.
+    """Extract everything from a .cloupe file into outdir as files.
+
+    Equivalent to write_cloupe_data(read_cloupe(...), outdir). For use from
+    Python or R, prefer read_cloupe(): it returns the same data in memory,
+    exactly, without the file round trip.
 
     Parameters
     ----------
@@ -978,10 +1440,11 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
     version_check : bool
         If True (default), raise UnvalidatedFormatVersionError when the
         file's internal format version(s) fall outside _TESTED_VERSIONS,
-        before any data is extracted. Pass False to instead proceed anyway
-        (the previous default behavior): a warning is still printed and
-        recorded in format_info.json, but extraction continues -- the
-        caller is then responsible for independently verifying the result.
+        before any data is extracted. format_info.json (the detected
+        versions) is still written to outdir first. Pass False to proceed
+        anyway: a warning is still printed and recorded in
+        format_info.json, but extraction continues -- the caller is then
+        responsible for independently verifying the result.
     px_per_bin : float or None
         Target tissue-image resolution, as output pixels per finest-grid
         bin (or per nominal 10um cell for cell-segmentation-mode files,
@@ -992,15 +1455,12 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
         not a re-tiling snapped to bin boundaries. Default 4.0 keeps the
         reconstructed image safely under both known crash thresholds
         (Pillow's decompression-bomb guard on reload; R's double-precision
-        png::readPNG() memory expansion) even on multi-billion-pixel
-        capture areas, while still exceeding SpaceRanger's own official
-        hires-image convention (~2.33 px/bin on a real sample checked).
-        Pass None for the old, only behavior: full native resolution, no
-        resize -- real crash risk on large capture areas, opt in
-        deliberately. Ignored when include_image=False. The requested
-        resolution is never exceeded past native (silently clamped), so a
-        value finer than the file's actual bin resolution just yields the
-        native image rather than upsampling it.
+        memory expansion) even on multi-billion-pixel capture areas, while
+        still exceeding SpaceRanger's own official hires-image convention
+        (~2.33 px/bin on a real sample checked). Pass None for full native
+        resolution, no resize -- real crash risk on large capture areas, opt
+        in deliberately. Ignored when include_image=False. Never exceeds
+        native resolution (silently clamped).
 
     Returns
     -------
@@ -1019,206 +1479,21 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
         raise ValueError(
             f"px_per_bin must be > 0 (or None for native resolution), got {px_per_bin}"
         )
-    import logging
-    logging.getLogger().setLevel(logging.WARNING)
-
     os.makedirs(outdir, exist_ok=True)
-
-    print(f"[cloupe] Loading {os.path.basename(cloupe_path)} ...", flush=True)
-    cl = Cloupe(cloupe_path, load_csr=True)
-
-    # Check internal format versions against the known-tested set before
-    # trusting anything else in the file. By default this is a hard stop --
-    # the parser may well still be correct, but that hasn't been checked,
-    # and silently guessing is exactly the failure mode a data-recovery tool
-    # shouldn't have. version_check=False downgrades this to a warning and
-    # puts the responsibility explicitly on the caller.
-    fmt_info = check_format_version(cl)
-    fmt_info["provenance"] = read_provenance(cl)
-    for w in fmt_info["warnings"]:
-        print(f"[cloupe] WARNING: {w}", flush=True)
-    format_info_path = os.path.join(outdir, "format_info.json")
-    with open(format_info_path, "w") as f:
-        json.dump(fmt_info, f, indent=2)
-    if fmt_info["warnings"] and version_check:
-        raise UnvalidatedFormatVersionError(
-            f"{os.path.basename(cloupe_path)} reports .cloupe format version(s) "
-            "that have not been validated against real paired SpaceRanger "
-            "output:\n" + "\n".join(f"  - {w}" for w in fmt_info["warnings"]) +
-            "\nThe parser may still be correct -- it just hasn't been checked "
-            "for this specific version combination. Pass version_check=False "
-            "to extract_cloupe() to proceed anyway; you are then responsible "
-            "for independently verifying the result before trusting it. "
-            f"(Detected versions were written to {format_info_path}.)"
-        )
-
-    matrix = cl.matrices[0]
-    barcodes = matrix["Barcodes"]
-    feature_ids = matrix["FeatureIds"]
-    feature_names = matrix["FeatureNames"]
-    n_features = matrix["FeatureCount"]
-    n_barcodes = matrix["BarcodeCount"]
-
-    # Structural sanity checks: catch a mis-parsed file (wrong offsets from an
-    # unexpected format revision) as an immediate, specific error rather than
-    # a downstream object that looks fine until someone notices the biology
-    # is wrong.
-    assert len(feature_ids) == n_features, \
-        f"FeatureCount ({n_features}) != len(FeatureIds) ({len(feature_ids)})"
-    assert len(feature_names) == n_features, \
-        f"FeatureCount ({n_features}) != len(FeatureNames) ({len(feature_names)})"
-    assert len(barcodes) == n_barcodes, \
-        f"BarcodeCount ({n_barcodes}) != len(Barcodes) ({len(barcodes)})"
-    assert matrix["CSR"].shape == (n_features, n_barcodes), \
-        f"CSR shape {matrix['CSR'].shape} != (FeatureCount, BarcodeCount) ({n_features}, {n_barcodes})"
-
-    feature_ids, feature_names, csr_real, excluded = exclude_synthetic_totals(
-        feature_ids, feature_names, matrix["CSR"]
-    )
-    if excluded:
-        print(f"[cloupe] Excluding {len(excluded)} synthetic total row(s): "
-              f"{excluded}", flush=True)
-        n_features = len(feature_ids)
-
-    print(f"[cloupe] {n_features:,} features x {n_barcodes:,} barcodes", flush=True)
-
-    # Count matrix (Features x Barcodes -> int32)
-    csr_int = csr_real.astype(np.int32)
-    mtx_path = os.path.join(outdir, "matrix.mtx")
-    scipy.io.mmwrite(mtx_path, csr_int)
-    with open(mtx_path, "rb") as fin, \
-         gzip.open(mtx_path + ".gz", "wb") as fout:
-        fout.write(fin.read())
-    os.remove(mtx_path)
-
-    # Barcodes
-    with gzip.open(os.path.join(outdir, "barcodes.tsv.gz"), "wt") as f:
-        f.write("\n".join(barcodes) + "\n")
-
-    # Features
-    with gzip.open(os.path.join(outdir, "features.tsv.gz"), "wt") as f:
-        for fid, fname in zip(feature_ids, feature_names):
-            f.write(f"{fid}\t{fname}\tGene Expression\n")
-
-    # Spatial coordinates -> tissue_positions.csv
-    spatial = get_spatial_projection(cl)
-    if spatial:
-        assert len(spatial["pxl_col"]) == n_barcodes and len(spatial["pxl_row"]) == n_barcodes, \
-            "Spatial projection coordinate count does not match BarcodeCount"
-    mpp = spatial["microns_per_pixel"] if spatial else None
-    bin_px = spatial["bin_size_px"] if spatial else None
-
-    with open(os.path.join(outdir, "tissue_positions.csv"), "w") as f:
-        f.write("barcode,in_tissue,array_row,array_col,"
-                "pxl_row_in_fullres,pxl_col_in_fullres\n")
-        if spatial:
-            pxl_col = spatial["pxl_col"]
-            pxl_row = spatial["pxl_row"]
-            for i, bc in enumerate(barcodes):
-                pc = pxl_col[i]
-                pr = pxl_row[i]
-                ar, ac = parse_array_position(bc, pr, pc, bin_px)
-                f.write(f"{bc},1,{ar},{ac},{_fmt_num(pr, 4)},{_fmt_num(pc, 4)}\n")
-        else:
-            for bc in barcodes:
-                f.write(f"{bc},1,0,0,0.0,0.0\n")
-
-    img_dims = None
-    for ts in cl.index_block.get("SpatialImageTiles", []):
-        img_dims = ts.get("Dims")
-        break
-
-    spot_diam = _spot_diam_from_spatial(spatial)
-
-    # Tissue image. Stitched (and, by default, downsampled) BEFORE scale
-    # factors are written below, so tissue_hires_scalef/tissue_lowres_scalef
-    # can be derived from the image actually produced, not assumed.
-    img = None
-    if include_image:
-        target_size = target_image_size(img_dims, spot_diam, px_per_bin)
-        print("[cloupe] Stitching image tiles ...", flush=True)
-        img = stitch_tiles(cl, target_size=target_size)
-        if img is None:
-            print("[cloupe] No image tiles found or Pillow unavailable", flush=True)
-
-    # Scale factors -> scalefactors_json.json
-    #
-    # tissue_hires_scalef/tissue_lowres_scalef are both set to the SAME
-    # value, computed from the actual stitched image above: this package
-    # only ever extracts and stores ONE raster, registered under both keys
-    # (still no real two-tier hires/lowres system -- that stays out of
-    # scope), so both scale factors always describe that one raster's
-    # actual relationship to the pxl_row/pxl_col (native full-res) pixel
-    # space. This used to be hardcoded to 1.0 because the one stored raster
-    # was always native resolution (genuinely scale 1.0); now that
-    # px_per_bin can make it smaller, the scale factor is computed to match
-    # whatever was actually produced -- 1.0 remains correct, and is what's
-    # written, whenever include_image=False, stitching found no tiles, or
-    # px_per_bin=None (native) was requested.
-    hires_sf = (img.size[0] / img_dims[0]) if (img is not None and img_dims) else 1.0
-    sf = {
-        "tissue_hires_scalef": hires_sf,
-        "tissue_lowres_scalef": hires_sf,
-        "fiducial_diameter_fullres": spot_diam,
-        "spot_diameter_fullres": spot_diam,
-        "microns_per_pixel": mpp,
-        "bin_size_um": (mpp * bin_px) if (mpp and bin_px) else None,
-    }
-    if img_dims:
-        sf["image_width_px"]  = img_dims[0]
-        sf["image_height_px"] = img_dims[1]
-
-    with open(os.path.join(outdir, "scalefactors_json.json"), "w") as f:
-        json.dump(sf, f, indent=2)
-
-    if img is not None:
-        img.save(os.path.join(outdir, "tissue_hires_image.png"))
-        w, h = img.size
-        print(f"[cloupe] Image saved: {w}x{h} px", flush=True)
-
-    # Non-spatial projections (UMAP, tSNE, ...). Barcodes excluded from
-    # Space Ranger's secondary analysis are NaN -> written as NA.
-    embeddings = get_embeddings(cl)
-    if embeddings:
-        with open(os.path.join(outdir, "projections.csv"), "w") as f:
-            header = ["barcode"]
-            for name, coords in embeddings.items():
-                for d in range(coords.shape[1]):
-                    header.append(f"{name}_{d + 1}")
-            f.write(",".join(header) + "\n")
-            for i, bc in enumerate(barcodes):
-                row = [bc]
-                for coords in embeddings.values():
-                    row.extend(_fmt_num(v, 6) for v in coords[i])
-                f.write(",".join(row) + "\n")
-        n_excl = int((~in_secondary_analysis(embeddings, n_barcodes)).sum())
-        if n_excl:
-            print(f"[cloupe] {n_excl:,} barcode(s) were excluded from Space Ranger's "
-                  "secondary analysis (no UMAP/clustering; set to NA)", flush=True)
-
-    # Spaceranger clusterings (None = unassigned -> NA)
-    clusterings = read_clusterings(cl)
-    if clusterings:
-        cl_names = list(clusterings.keys())
-        with open(os.path.join(outdir, "clusterings.csv"), "w") as f:
-            f.write("barcode," + ",".join(cl_names) + "\n")
-            for i, bc in enumerate(barcodes):
-                row = [bc] + [
-                    "NA" if clusterings[n][i] is None else clusterings[n][i]
-                    for n in cl_names
-                ]
-                f.write(",".join(row) + "\n")
-
-    # User cell tracks
-    if cl.has_celltracks:
-        ct_names = [t["Name"] for t in cl.celltracks]
-        ct_values = [t["Values"] for t in cl.celltracks]
-        with open(os.path.join(outdir, "celltracks.csv"), "w") as f:
-            f.write("barcode," + ",".join(ct_names) + "\n")
-            for i, bc in enumerate(barcodes):
-                row = [bc] + [str(ct_values[j][i]) for j in range(len(ct_names))]
-                f.write(",".join(row) + "\n")
-
+    try:
+        data = read_cloupe(cloupe_path, include_image=include_image,
+                           version_check=version_check, px_per_bin=px_per_bin)
+    except UnvalidatedFormatVersionError as err:
+        # Provenance survives the refusal: the detected versions are on
+        # record even though nothing was extracted.
+        format_info_path = os.path.join(outdir, "format_info.json")
+        with open(format_info_path, "w") as f:
+            json.dump(err.format_info, f, indent=2)
+        raise _format_error(
+            cloupe_path, err.format_info,
+            f" (Detected versions were written to {format_info_path}.)",
+        ) from None
+    write_cloupe_data(data, outdir)
     print(f"[cloupe] Done -> {outdir}", flush=True)
     return outdir
 
