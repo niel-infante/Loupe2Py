@@ -2,6 +2,12 @@
 
 Work for the JBT manuscript revision; see `../improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## New features: cell polygons and lazy tiles
+
+- **`read_cloupe(..., include_boundaries=True)` returns the cell-segmentation polygons** as `CloupeData.cell_boundaries`, a new `CellBoundaries`: ragged arrays `barcode_index`, `offsets`, `x`, `y`, one closed exterior ring per cell. They come from the same single GeoJSON parse that gives the centroids. On the public Kidney sample all 148,056 polygons are vertex-for-vertex identical to Space Ranger's own `cell_segmentations.geojson`. `extract_cloupe()` writes them as `cell_boundaries.csv.gz` (barcode, x, y; one row per vertex). Requested by a JBT reviewer (comment 7).
+- **Cell centroids are computed vectorised** over all polygons at once, relative to each ring's first vertex. They match shapely/GEOS centroids of the official polygons to 3e-11 px, and the positions step on Kidney dropped from 4.8 s to 3.2 s.
+- **`TileReader`**: reads single tissue-image tiles on demand (Deep Zoom overlap stripped). It holds only the path and the tile index, so it is cheap and picklable; `loupe2py` builds its lazy full-resolution image on it.
+
 ## New features
 
 - **`read_cloupe()`: the whole file, in memory, ~30x faster.** Returns a `CloupeData` (new `cloupe_extract.model`): CSC int32 count matrix, barcodes, features, full-precision positions, scale factors, uint8 tissue image, embeddings, the `in_secondary_analysis` flag, Space Ranger clusterings and Loupe Browser cell tracks as `Labels` (int codes + categories in the file's own order), and `format_info`. Both `loupe2py` and `Loupe2R` now build their objects from it directly instead of re-reading text files. On the public CRC sample (217 M nonzero counts, 516,880 bins) on an M1 Pro, `Loupe2R::cloupe_to_seurat()` without the image went from 664 s / 10.4 GB max RSS (24.3 GB peak footprint) to 33 s / 7.2 GB (10.7 GB). `loupe2py.cloupe_to_anndata()` takes 11 s / 5.2 GB without the image and 18 s / 5.5 GB with it. On the Kidney sample: 7 s in Python, 16 s in R. The result is checked against the official `filtered_feature_bc_matrix`: 0 of 9.37 billion matrix entries differ on CRC (0 of 2.68 billion on Kidney), and positions match `tissue_positions.parquet` exactly (max |difference| 0; they were previously rounded to 4 decimals). Requested by a JBT reviewer.

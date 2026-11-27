@@ -77,7 +77,7 @@ except ImportError:
     _HAS_PILLOW = False
 
 from ._vendor.cloupe import Cloupe
-from .model import CloupeData, Labels
+from .model import CellBoundaries, CloupeData, Labels
 
 
 # ---------------------------------------------------------------------------
@@ -414,6 +414,72 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
     return canvas
 
 
+class TileReader:
+    """Reads single tissue-image tiles from a .cloupe file on demand.
+
+    Holds only the file path and the tile index -- no open file handle, no
+    pixel data -- so it is cheap and picklable: suitable as the source of
+    lazily evaluated (e.g. dask) arrays over a multi-billion-pixel image.
+    read_tile() returns a tile's own content only (Deep Zoom overlap
+    stripped, see _tile_layout()), so tiles abut exactly: tile (col, row) of
+    a level covers that level's pixels starting at
+    (row * tile_size, col * tile_size). Level `max_level` is native
+    resolution; each level below halves it (rounding up).
+    """
+
+    def __init__(self, cloupe_path, tile_set):
+        self.cloupe_path = cloupe_path
+        self.width, self.height = (int(v) for v in tile_set["Dims"])
+        self.tile_size = int(tile_set["TileSize"])
+        self.overlap = int(tile_set.get("TileOverlap", 0) or 0)
+        self.name = tile_set.get("Name")
+        self.tiles = {k: (int(v["Start"]), int(v["End"]))
+                      for k, v in (tile_set.get("Tiles") or {}).items()}
+        self.levels = sorted({int(k.split("/")[0]) for k in self.tiles})
+
+    @classmethod
+    def from_cloupe(cls, cloupe_obj, cloupe_path=None):
+        """TileReader for a parsed Cloupe object's first tile set, or None
+        if the file has no tissue image."""
+        tile_sets = cloupe_obj.index_block.get("SpatialImageTiles") or []
+        if not tile_sets or not tile_sets[0].get("Tiles"):
+            return None
+        return cls(cloupe_path or cloupe_obj.cloupe_path, tile_sets[0])
+
+    @property
+    def max_level(self):
+        return self.levels[-1]
+
+    def level_size(self, level):
+        """(width, height) of a pyramid level in that level's own pixels."""
+        d = 2 ** (self.max_level - level)
+        return -(-self.width // d), -(-self.height // d)
+
+    def level_grid(self, level):
+        """(n_cols, n_rows) of tiles covering a level."""
+        w, h = self.level_size(level)
+        return -(-w // self.tile_size), -(-h // self.tile_size)
+
+    def read_tile(self, level, col, row):
+        """The tile's own content as a uint8 (height, width, 3) RGB array,
+        clipped to the level's bounds; None if the pyramid has no such tile."""
+        key = f"{level}/{col}_{row}.png"
+        if key not in self.tiles:
+            return None
+        start, end = self.tiles[key]
+        with open(self.cloupe_path, "rb") as f:
+            f.seek(start)
+            data = f.read(end - start)
+        if data[:2] == b"\x1f\x8b":
+            data = gzip.decompress(data)
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        x0, y0, lead_x, lead_y = _tile_layout(self.tile_size, self.overlap, col, row)
+        lw, lh = self.level_size(level)
+        w = min(self.tile_size, lw - x0, img.width - lead_x)
+        h = min(self.tile_size, lh - y0, img.height - lead_y)
+        return np.asarray(img.crop((lead_x, lead_y, lead_x + w, lead_y + h)), dtype=np.uint8)
+
+
 def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.0),
                            version_check=True):
     """Scope tissue-image memory cost across candidate px_per_bin values,
@@ -551,8 +617,48 @@ def _polygon_centroid(ring):
     return float(cx), float(cy)
 
 
+def _ragged_polygon_centroids(x, y, offsets):
+    """True area centroids of many polygon rings at once (vectorized
+    shoelace formula); same result as _polygon_centroid() per ring, up to
+    floating-point summation order.
+
+    Rings are given as ragged arrays: ring k is x[offsets[k]:offsets[k+1]].
+    Every ring must have at least one vertex. Closed or open rings both
+    work (a repeated closing vertex contributes a zero-length edge).
+    Degenerate (zero-area) rings fall back to the plain vertex average,
+    as in _polygon_centroid().
+    """
+    starts = offsets[:-1]
+    lengths = np.diff(offsets)
+    # Work relative to each ring's first vertex: with raw coordinates of
+    # ~1e4 px the cross products are ~1e8 and cancel badly (~1e-8 px error);
+    # shifted, they are small and the result is as exact as float64 allows.
+    x_ref = np.repeat(x[starts], lengths)
+    y_ref = np.repeat(y[starts], lengths)
+    x = x - x_ref
+    y = y - y_ref
+    # Index of each vertex's successor, wrapping each ring's last vertex
+    # back to its own first.
+    nxt = np.arange(1, len(x) + 1)
+    nxt[offsets[1:] - 1] = starts
+    x2, y2 = x[nxt], y[nxt]
+    cross = x * y2 - x2 * y
+    area2 = np.add.reduceat(cross, starts)
+    cx_num = np.add.reduceat((x + x2) * cross, starts)
+    cy_num = np.add.reduceat((y + y2) * cross, starts)
+    degenerate = np.abs(area2) < 1e-9
+    safe = np.where(degenerate, 1.0, area2)
+    cx = cx_num / (3 * safe)
+    cy = cy_num / (3 * safe)
+    if degenerate.any():
+        cx[degenerate] = (np.add.reduceat(x, starts) / lengths)[degenerate]
+        cy[degenerate] = (np.add.reduceat(y, starts) / lengths)[degenerate]
+    return cx + x_ref[starts], cy + y_ref[starts]
+
+
 def _cellseg_positions_from_geojson(cloupe_obj, geojson_field, barcodes, n_barcodes):
-    """Per-cell true area centroids from CellSegs' embedded GeoJSON boundaries.
+    """Per-cell true area centroids, and the polygons themselves, from
+    CellSegs' embedded GeoJSON boundaries.
 
     This is the exact, complete cell-boundary data SpaceRanger's own official
     pipeline uses -- confirmed byte-identical (coordinate-for-coordinate) to
@@ -563,12 +669,21 @@ def _cellseg_positions_from_geojson(cloupe_obj, geojson_field, barcodes, n_barco
     SpaceRanger itself assigns to a cell; a naive rect-center average is
     biased by that missing coverage. The polygon boundary has no such gap.
 
-    Returns (pxl_col, pxl_row, found) as float arrays of length n_barcodes;
-    found[i] is False where barcode i has no matching polygon (caller should
-    fall back to the rect-based estimate for those).
+    Parsed once into ragged arrays (one exterior ring per cell; every real
+    file checked has only single-ring Polygons), from which both the
+    centroids and the CellBoundaries are built. Polygons for cells with no
+    barcode in the matrix (Space Ranger filtered them out; 5 of 148,061 on
+    the Kidney sample) are skipped. If a cell id somehow appeared twice, the
+    later polygon wins.
+
+    Returns (pxl_col, pxl_row, found, boundaries): float arrays of length
+    n_barcodes; found[i] is False where barcode i has no matching polygon
+    (caller should fall back to the rect-based estimate for those);
+    boundaries is a CellBoundaries ordered by barcode index.
     """
     raw = cloupe_obj.read_block(geojson_field["Start"], geojson_field["End"])
     gj = json.loads(raw)
+    del raw
 
     # Map each barcode's own encoded cell id -> its index, parsed from the
     # barcode string itself rather than reconstructed, so this doesn't
@@ -579,22 +694,45 @@ def _cellseg_positions_from_geojson(cloupe_obj, geojson_field, barcodes, n_barco
         if m:
             cellid_to_idx[int(m.group(1))] = i
 
+    ring_of = {}  # barcode index -> exterior ring (later duplicates win)
+    for feat in gj.get("features", []):
+        geom = feat.get("geometry") or {}
+        if geom.get("type") != "Polygon" or not geom.get("coordinates"):
+            continue
+        idx = cellid_to_idx.get((feat.get("properties") or {}).get("cell_id"))
+        if idx is None:
+            continue
+        ring = geom["coordinates"][0]
+        if len(ring) > 0:
+            ring_of[idx] = ring
+    del gj
+
+    order = np.array(sorted(ring_of), dtype=np.int32)
+    rings = [ring_of[i] for i in order.tolist()]
+    del ring_of
+    lengths = np.fromiter((len(r) for r in rings), dtype=np.int64, count=len(rings))
+    offsets = np.zeros(len(rings) + 1, dtype=np.int64)
+    np.cumsum(lengths, out=offsets[1:])
+    flat = np.fromiter(
+        (c for r in rings for pt in r for c in pt[:2]),
+        dtype=np.float64, count=2 * int(offsets[-1]),
+    ).reshape(-1, 2)
+    del rings
+    x = np.ascontiguousarray(flat[:, 0])
+    y = np.ascontiguousarray(flat[:, 1])
+    del flat
+
     pxl_col = np.full(n_barcodes, np.nan)
     pxl_row = np.full(n_barcodes, np.nan)
     found = np.zeros(n_barcodes, dtype=bool)
+    if len(order):
+        cx, cy = _ragged_polygon_centroids(x, y, offsets)
+        pxl_col[order] = cx
+        pxl_row[order] = cy
+        found[order] = True
 
-    for feat in gj.get("features", []):
-        if feat.get("geometry", {}).get("type") != "Polygon":
-            continue
-        idx = cellid_to_idx.get(feat.get("properties", {}).get("cell_id"))
-        if idx is None:
-            continue
-        cx, cy = _polygon_centroid(feat["geometry"]["coordinates"][0])
-        pxl_col[idx] = cx
-        pxl_row[idx] = cy
-        found[idx] = True
-
-    return pxl_col, pxl_row, found
+    boundaries = CellBoundaries(barcode_index=order, offsets=offsets, x=x, y=y)
+    return pxl_col, pxl_row, found, boundaries
 
 
 def _cellseg_positions_from_rects(cloupe_obj, cs, n_barcodes):
@@ -645,7 +783,7 @@ def _cellseg_positions_from_rects(cloupe_obj, cs, n_barcodes):
     return pxl_col, pxl_row, found
 
 
-def get_cellseg_projection(cloupe_obj):
+def get_cellseg_projection(cloupe_obj, include_boundaries=False):
     """Return spatial coordinates from CellSegs (Visium HD, cell-segmentation mode --
     a SpaceRanger 4.0+ analysis mode, distinct from binned mode, that assigns
     transcripts to individual cells via image-based nucleus/cell segmentation;
@@ -660,7 +798,9 @@ def get_cellseg_projection(cloupe_obj):
     files; not observed in any real file checked so far, but not assumed
     universal either).
 
-    Returns dict with keys: pxl_col, pxl_row, bin_size_px, microns_per_pixel.
+    Returns dict with keys: pxl_col, pxl_row, bin_size_px, microns_per_pixel,
+    and boundaries (a CellBoundaries if include_boundaries and the file has
+    GeoJSON polygons, else None).
     """
     cell_segs = cloupe_obj.index_block.get("CellSegs", [])
     if not cell_segs:
@@ -677,10 +817,11 @@ def get_cellseg_projection(cloupe_obj):
     pxl_col = np.full(n_barcodes, np.nan)
     pxl_row = np.full(n_barcodes, np.nan)
     found = np.zeros(n_barcodes, dtype=bool)
+    boundaries = None
 
     geojson_field = cs.get("GeoJSON")
     if geojson_field is not None:
-        pxl_col, pxl_row, found = _cellseg_positions_from_geojson(
+        pxl_col, pxl_row, found, boundaries = _cellseg_positions_from_geojson(
             cloupe_obj, geojson_field, barcodes, n_barcodes
         )
 
@@ -709,18 +850,21 @@ def get_cellseg_projection(cloupe_obj):
         "pxl_row": pxl_row.tolist(),
         "bin_size_px": None,
         "microns_per_pixel": mpp,
+        "boundaries": boundaries if include_boundaries else None,
     }
 
 
-def get_spatial_projection(cloupe_obj):
+def get_spatial_projection(cloupe_obj, include_boundaries=False):
     """Return spatial coordinate arrays and scale metadata.
 
     Tries the Visium HD 'Spatial' projection (binned mode) first, then falls
     back to CellSegs coordinates (cell-segmentation mode).
 
     Returns dict with keys: pxl_col, pxl_row, bin_size_px, microns_per_pixel,
-    or None if no spatial information is found.
-    All lists are aligned to the barcode order in cloupe_obj.matrices[0].
+    boundaries (cell-segmentation polygons when include_boundaries is set,
+    else None -- binned files have none), or None if no spatial information
+    is found. All lists are aligned to the barcode order in
+    cloupe_obj.matrices[0].
     """
     mpp = None
     for proj in cloupe_obj.index_block.get("Projections", []):
@@ -738,9 +882,10 @@ def get_spatial_projection(cloupe_obj):
             "pxl_row": coords[1],
             "bin_size_px": coords[2][0] if len(coords) > 2 else None,
             "microns_per_pixel": mpp,
+            "boundaries": None,
         }
 
-    return get_cellseg_projection(cloupe_obj)
+    return get_cellseg_projection(cloupe_obj, include_boundaries=include_boundaries)
 
 
 def _spot_diam_from_spatial(spatial):
@@ -1118,7 +1263,7 @@ def _format_error(cloupe_path, fmt_info, hint):
 
 
 def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0,
-                verbose=True):
+                include_boundaries=False, verbose=True):
     """Read everything this package extracts from a .cloupe file, in memory.
 
     This is the path both downstream packages use (loupe2py builds an
@@ -1141,6 +1286,12 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     px_per_bin : float or None
         Tissue-image resolution as output pixels per bin; see
         extract_cloupe(). None means full native resolution.
+    include_boundaries : bool
+        Also return the cell-segmentation polygons (CloupeData.
+        cell_boundaries) -- the exact cell outlines, not just their
+        centroids. Only cell-segmentation files have them; ignored (None)
+        for binned files. Costs memory (~3M vertices for ~150k cells), no
+        extra parsing time: the same GeoJSON is parsed for the centroids.
     verbose : bool
         Print an up-front time estimate and per-step progress.
 
@@ -1235,8 +1386,9 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     # Positions (for cell-segmentation files: the true area centroid of
     # every cell polygon -- the slow part of those files).
     prog.start("Reading spatial positions")
-    spatial = get_spatial_projection(cl)
+    spatial = get_spatial_projection(cl, include_boundaries=include_boundaries)
     has_spatial = spatial is not None
+    cell_boundaries = spatial.get("boundaries") if spatial else None
     if has_spatial:
         pxl_col = np.array(spatial["pxl_col"], dtype=np.float64)
         pxl_row = np.array(spatial["pxl_row"], dtype=np.float64)
@@ -1321,6 +1473,7 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         celltracks=celltracks,
         format_info=fmt_info,
         excluded_features=excluded,
+        cell_boundaries=cell_boundaries,
     )
 
 
@@ -1369,8 +1522,8 @@ def write_cloupe_data(data, outdir):
 
     Files: matrix.mtx.gz, barcodes.tsv.gz, features.tsv.gz (10x layout),
     tissue_positions.csv, scalefactors_json.json, tissue_hires_image.png (if
-    an image was read), projections.csv, clusterings.csv, celltracks.csv
-    (each only if non-empty), format_info.json.
+    an image was read), projections.csv, clusterings.csv, celltracks.csv,
+    cell_boundaries.csv.gz (each only if non-empty), format_info.json.
     """
     os.makedirs(outdir, exist_ok=True)
 
@@ -1416,6 +1569,20 @@ def write_cloupe_data(data, outdir):
     if data.celltracks:
         _write_labels_csv(os.path.join(outdir, "celltracks.csv"), data.barcodes,
                           data.celltracks)
+
+    if data.cell_boundaries is not None:
+        # Long format, one row per vertex (the layout Seurat's
+        # CreateSegmentation() and most GIS tools read): barcode, x, y.
+        b = data.cell_boundaries
+        with gzip.open(os.path.join(outdir, "cell_boundaries.csv.gz"), "wt",
+                       compresslevel=1, newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["barcode", "x", "y"])
+            for k, bi in enumerate(b.barcode_index.tolist()):
+                bc = data.barcodes[bi]
+                lo, hi = int(b.offsets[k]), int(b.offsets[k + 1])
+                for xv, yv in zip(b.x[lo:hi].tolist(), b.y[lo:hi].tolist()):
+                    w.writerow([bc, repr(xv), repr(yv)])
 
     with open(os.path.join(outdir, "format_info.json"), "w") as f:
         json.dump(data.format_info, f, indent=2)

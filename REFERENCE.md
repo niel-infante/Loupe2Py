@@ -38,10 +38,23 @@ It also stashes `bin_size_um`, `cloupe_format_info` and `cloupe_provenance` in `
 
 Returns an `anndata.AnnData` object.
 
+### `cloupe_to_spatialdata()`
+
+```python
+cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, version_check=True)
+```
+
+Imports one `.cloupe` file into a `spatialdata.SpatialData` object, keeping the geometry plain `AnnData` can't hold. Needs `pip install "loupe2py[spatialdata]"`. Element names follow `spatialdata_io.visium_hd()`:
+- `images["<lib>_full_image"]`: the full-resolution tissue image as a multiscale pyramid built from the file's own Deep Zoom levels. It is lazy: one dask chunk per tile, read from the `.cloupe` file when computed, so the file must stay readable while the image is in use.
+- Cell-segmentation files: `shapes["<lib>_cell_segmentations"]` holds the exact cell polygons, coordinate-for-coordinate Space Ranger's `cell_segmentations.geojson`; `tables["cell_segmentations"]` uses instance key `cell_id`.
+- Binned files: `shapes["<lib>_square_<NNN>um"]` holds exact bin outlines, the grid corners mapped through the grid-to-image homography fitted from the bin centres (residual ~5e-10 px on real data); `tables["square_<NNN>um"]` uses instance key `barcode`.
+
+Every element is in the `"global"` coordinate system (native full-resolution pixels). The table is the `AnnData` that `cloupe_to_anndata()` builds, with obs column names sanitised for SpatialData and the originals kept in `uns["cloupe_column_names"]`.
+
 ### `read_cloupe()`
 
 ```python
-read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0, verbose=True)
+read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0, include_boundaries=False, verbose=True)
 ```
 
 Lower-level: reads a `.cloupe` file entirely in memory and returns a `cloupe_extract.CloupeData`. That is a plain dataclass of numpy/scipy/Python values:
@@ -51,7 +64,8 @@ Lower-level: reads a `.cloupe` file entirely in memory and returns a `cloupe_ext
 - `image`: uint8;
 - `embeddings`, plus the `in_secondary_analysis` flag;
 - `clusterings` and `celltracks` as `Labels`: integer codes plus categories in file order, −1 = missing;
-- `format_info`.
+- `format_info`;
+- with `include_boundaries=True` on a cell-segmentation file, `cell_boundaries`: the exact cell polygons as ragged arrays (`barcode_index`, `offsets`, `x`, `y`).
 
 No `AnnData` object is built. This is what `cloupe_to_anndata()` uses, and what `Loupe2R::cloupe_to_seurat()` calls through `reticulate`. Call it directly to build a different object type. With `verbose`, it prints an up-front time estimate (from the matrix's nonzero count, the barcode count and the image tiles to decode) and per-step timings. Implemented in [`cloupe_extract`](cloupe_extract/) and re-exported here for convenience. Same `version_check` and `px_per_bin` behavior as above.
 
@@ -94,6 +108,8 @@ Direct ports of the equivalent `Loupe2R` R helpers (`R/utils.R`) — same logic,
 | `_detect_mt_pattern(var_names)` | Returns `"MT-"` if any gene name starts with it (human convention), else `"mt-"` (mouse convention) — even if nothing matches, in which case `pct_counts_mt` ends up 0. |
 | `_derive_sample_name(cloupe_path)` | Strips the directory and final extension from a `.cloupe` path to derive the default `library_id`. |
 | `_categorical(labels)` | `cloupe_extract.Labels` → `pandas.Categorical` (exact labels, file-order categories, code −1 → NaN). |
+| `spatialdata_io.lazy_multiscale_image(tile_reader)`, `lazy_tile_level(tile_reader, level)` | The lazy multiscale image: one dask chunk per Deep Zoom tile, read through `cloupe_extract.TileReader`. |
+| `spatialdata_io.fit_grid_homography(...)`, `bin_square_shapes(data, barcodes)`, `cell_boundary_shapes(boundaries, barcodes)` | Shape construction for `cloupe_to_spatialdata()`. |
 | `anndata_from_cloupe_data(data, library_id)` | Builds the `AnnData` from a `CloupeData`; `cloupe_to_anndata()` minus the file reading, so it can be tested on synthetic data. |
 
 ### `cloupe_extract.extract` — implementation detail of the dependency, not this package

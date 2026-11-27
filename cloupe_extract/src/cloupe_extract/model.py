@@ -52,6 +52,33 @@ class Labels:
 
 
 @dataclass
+class CellBoundaries:
+    """Cell-segmentation polygon boundaries, as ragged arrays.
+
+    One exterior ring per cell, exactly as stored in the file's embedded
+    GeoJSON (which is coordinate-for-coordinate the same as Space Ranger's
+    own segmented_outputs/cell_segmentations.geojson): vertices of polygon
+    k are (x[offsets[k]:offsets[k+1]], y[offsets[k]:offsets[k+1]]), in
+    native full-resolution pixel coordinates (x = column, y = row), rings
+    closed (first vertex repeated last), and it belongs to barcode
+    barcode_index[k]. Polygons whose cell has no barcode in the count
+    matrix (cells Space Ranger filtered out) are not included.
+
+    This is the layout shapely.from_ragged_array() and GeoArrow use; R
+    builds Seurat Segmentation objects from it directly.
+    """
+
+    barcode_index: np.ndarray    # int32, per polygon
+    offsets: np.ndarray          # int64, n_polygons + 1
+    x: np.ndarray                # float64, per vertex
+    y: np.ndarray                # float64, per vertex
+
+    @property
+    def n_polygons(self):
+        return len(self.barcode_index)
+
+
+@dataclass
 class CloupeData:
     """Everything read_cloupe() extracts from one .cloupe file.
 
@@ -110,9 +137,17 @@ class CloupeData:
     excluded_features: List[str] = field(default_factory=list)
     """IDs of the synthetic per-file total rows that were dropped."""
 
+    cell_boundaries: Optional[CellBoundaries] = None
+    """Cell polygons (cell-segmentation files, read_cloupe(...,
+    include_boundaries=True)); None otherwise."""
+
     @property
     def has_image(self):
         return self.image is not None
+
+    @property
+    def has_cell_boundaries(self):
+        return self.cell_boundaries is not None
 
     @property
     def n_barcodes(self):

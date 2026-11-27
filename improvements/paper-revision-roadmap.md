@@ -11,7 +11,7 @@
 | 0 — Logging | **DONE** 2026-11-27 |
 | 1 — Core correctness fixes | **DONE** 2026-11-27 (results below; both front ends checked end to end on Kidney) |
 | 2 — Remove text intermediates | **DONE** 2026-11-27 (results below; 664 s → 33 s in R, 0 differing matrix entries) |
-| 3 — Segmentation geometry | Not started |
+| 3 — Segmentation geometry | **DONE** 2026-11-27 (results below; polygons identical to official, matches spatialdata-io exactly) |
 | 4 — Data-type coverage | Not started |
 | 5 — Reproduction package and validation numbers | Not started |
 | 6 — Release | Not started |
@@ -216,6 +216,49 @@ Copy the BaitBench `improvements/` pattern into `Loupe2Py/improvements/`:
    real polygons render, not just that the object builds.
 4. Validation row for Table 1: Kidney polygon vertices identical to the official
    `cell_segmentations.geojson`.
+
+**Phase 3 results (2026-11-27):**
+- **Polygons are exact.** The embedded GeoJSON holds 148,061 single-ring Polygons (5 belong to cells
+  Space Ranger filtered out). All 148,056 matched polygons are **vertex-for-vertex identical** to the
+  official `cell_segmentations.geojson`. Our centroids match shapely/GEOS centroids of the official
+  polygons to **3.3e-11 px**, after shifting each ring to its first vertex; unshifted, the shoelace
+  sum lost 1.6e-8 px to cancellation.
+- **`cloupe_to_spatialdata()`** (Kidney 6 s; CRC 13 s / 4.6 GB) **matches `spatialdata_io.visium_hd()`
+  on the official outputs exactly**: 148,056/148,056 polygons `equals_exact`, 0 differing count
+  entries. Element names follow spatialdata-io. Two differences on our side:
+  - the image is a *lazy full-resolution* multiscale pyramid built from the `.cloupe` tiles,
+    whereas spatialdata-io gives only the 6,000 px hires image unless the 4 GB microscope image is
+    downloaded;
+  - the coordinate system is "global".
+
+  A crop written to zarr and read back is pixel-identical to `stitch_tiles(region)`. Deep Zoom
+  levels are rounded up in size, so spatialdata's ratio-based scales are under 1 level-pixel off
+  at coarse levels. Documented, not fought.
+- **Paper-worthy finding: bins map to the image by a homography.** An affine grid→pixel fit leaves
+  1.14 px of residual on CRC; a homography fits all 516,880 bins to 4.7e-10 px. Bin outlines are
+  mapped through it (adjacent bins share edges exactly). Kidney's `CellSegs` stores its own 3×3
+  `Transform` with perspective terms, consistent with this.
+- **Seurat: copy Seurat's own loader, don't invent.** A separate FOV built with
+  `compact = FALSE` cost 26 s and 0.8 GB, and `ImageDimPlot()` showed it transposed relative to the
+  image. `CreateSegmentation(<data.frame>, compact = TRUE)` is cheap but **unplottable** in both
+  `SpatialDimPlot` and `ImageDimPlot` (SeuratObject 5.4.0 / Seurat 5.6.0). The final design mirrors
+  `Read10X_Segmentations()`: sf polygons → compact segmentation, stored as boundary
+  `"segmentations"` inside the VisiumV2 image with `coords_x_orientation = "horizontal"`, plotted by
+  `SpatialDimPlot(plot_segmentations = TRUE)` in image orientation. Kidney: **28.6 s / 4.1 GB in
+  total, 7 s for polygons**. A random 2,000 polygons are vertex-identical to the official file.
+  `sf` stays in Suggests, as Seurat's loader also requires it.
+- **New public data** (`Visium/Loupe2R_paper_validation/kidney_cellseg/downloads/`, for
+  `paper/datasets.tsv`), all from `cf.10xgenomics.com/samples/spatial-exp/4.0.1/Visium_HD_Human_Kidney_FFPE/`:
+  - `…_segmented_outputs.tar.gz` sha256 `2ea099dc…f145`
+  - `…_spatial.tar.gz` `e1e77279…3e0f`
+  - `…_feature_slice.h5` `5f22667f…df65`
+  - `…_metrics_summary.csv` `cdfcd19f…a48e`
+
+  Full hashes are in the download log. The remote `.cloupe` sizes match our local copies
+  byte-for-byte. The official segmentation, analysis/ and h5 outputs are extracted under
+  `kidney_cellseg/official/`.
+- `spatialdata-io` 0.7.1 is installed in the `loupe2py` env (additive install only), for this
+  comparison and for Table 2.
 
 ## Phase 4 — Data-type coverage (D2, R2 #6, R1 Xenium)
 

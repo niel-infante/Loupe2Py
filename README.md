@@ -30,9 +30,33 @@ sq.gr.spatial_neighbors(adata)
 sq.pl.spatial_scatter(adata, color="total_counts")
 ```
 
+### SpatialData: cell outlines and the full-resolution image
+
+`AnnData` holds one point per barcode and one downsampled image. `cloupe_to_spatialdata()` keeps the geometry the `.cloupe` file actually contains, as a [SpatialData](https://spatialdata.scverse.org/) object:
+- **Shapes:** for cell-segmentation files, the exact cell polygons, coordinate-for-coordinate Space Ranger's own `cell_segmentations.geojson`. For binned files, exact bin outlines.
+- **Image:** the full-resolution tissue image as a multiscale pyramid, read lazily, tile by tile, from the file's own image pyramid. A multi-gigapixel image costs nothing until you look at part of it.
+- **Table:** the same `AnnData`, annotating the shapes.
+
+```bash
+pip install "loupe2py[spatialdata] @ git+https://github.com/niel-infante/Loupe2Py.git"
+```
+
+```python
+from loupe2py import cloupe_to_spatialdata
+
+sdata = cloupe_to_spatialdata("path/to/sample_cell.cloupe")
+sdata                      # images: <lib>_full_image; shapes: <lib>_cell_segmentations;
+                           # tables: cell_segmentations (or <lib>_square_008um / square_008um)
+```
+
+Element names follow `spatialdata_io.visium_hd()`, the scverse reader for Space Ranger's own `outs/`. On the public Kidney sample the two give identical results: all 148,056 cell polygons exactly equal, and 0 differing count entries.
+
+The image is read from the `.cloupe` file on demand, so keep the file where it is while you use the image, or `sdata.write(...)` to make a self-contained copy.
+
 ## What this does and does not do
 
-- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings (`obsm['X_<name>']`), Space Ranger clusterings (`obs['sr_<name>']`), and any user-created Loupe Browser cell tracks.
+- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings (`obsm['X_<name>']`), Space Ranger clusterings (`obs['sr_<name>']`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included.
+- Keeps the cell-segmentation polygons and the full-resolution image with `cloupe_to_spatialdata()` (see above). Plain `AnnData` has no slot for polygons, so `cloupe_to_anndata()` gives one centroid per cell.
 - Captures **one** bin resolution per `.cloupe` file — see the multi-resolution note below.
 - Reflects whatever default, unfiltered pipeline output Loupe Browser was showing — not your own QC, filtering, or normalization choices.
 

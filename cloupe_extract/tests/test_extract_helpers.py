@@ -13,6 +13,7 @@ from cloupe_extract.extract import (
     _cellseg_positions_from_geojson,
     _fmt_num,
     _polygon_centroid,
+    _ragged_polygon_centroids,
     _select_pyramid_level,
     _spot_diam_from_index,
     _spot_diam_from_spatial,
@@ -282,13 +283,18 @@ def test_cellseg_positions_from_geojson_uses_true_centroid_and_matches_barcode()
             return blocks[(start, end)]
 
     barcodes = ["cellid_000000012-1", "cellid_000000005-1"]  # deliberately out of order
-    pxl_col, pxl_row, found = _cellseg_positions_from_geojson(
+    pxl_col, pxl_row, found, boundaries = _cellseg_positions_from_geojson(
         _Fake(), geojson_field, barcodes, n_barcodes=2
     )
 
     assert found.tolist() == [True, True]
     assert (round(pxl_col[0], 6), round(pxl_row[0], 6)) == (1.5, 1.0)  # barcode 0 -> cell 12 (L-shape)
     assert (pxl_col[1], pxl_row[1]) == (1.0, 1.0)                       # barcode 1 -> cell 5 (square)
+    # The polygons themselves, ordered by barcode index, vertices exactly as stored
+    assert boundaries.barcode_index.tolist() == [0, 1]
+    assert boundaries.offsets.tolist() == [0, 6, 10]
+    assert boundaries.x[:6].tolist() == [0, 4, 4, 1, 1, 0]
+    assert boundaries.y[6:].tolist() == [0, 0, 2, 2]
 
 
 def test_get_cellseg_projection_prefers_geojson_over_rects_when_both_present():
@@ -1330,3 +1336,91 @@ def test_read_array_many_members_is_fast(tmp_path):
     out = cl._read_array(info, "<u8")
     assert _time.perf_counter() - t0 < 2.0
     assert np.array_equal(out, np.arange(5000 * 64, dtype="<u8"))
+
+
+
+def test_ragged_polygon_centroids_match_per_ring_reference():
+    rng = np.random.default_rng(7)
+    rings = []
+    for n in rng.integers(3, 40, size=200):
+        theta = np.sort(rng.uniform(0, 2 * np.pi, n))
+        r = rng.uniform(5, 10, n)
+        ring = np.column_stack([100 + r * np.cos(theta), 50 + r * np.sin(theta)])
+        if rng.random() < 0.5:
+            ring = np.vstack([ring, ring[:1]])  # closed, like real GeoJSON
+        rings.append(ring)
+    rings.append(np.array([[1.0, 1.0], [3.0, 3.0]]))        # degenerate: zero area
+    offsets = np.concatenate([[0], np.cumsum([len(r) for r in rings])])
+    flat = np.vstack(rings)
+    cx, cy = _ragged_polygon_centroids(flat[:, 0], flat[:, 1], offsets)
+    ref = np.array([_polygon_centroid(r) for r in rings])
+    assert np.allclose(cx, ref[:, 0], rtol=0, atol=1e-9)
+    assert np.allclose(cy, ref[:, 1], rtol=0, atol=1e-9)
+    assert (cx[-1], cy[-1]) == (2.0, 2.0)
+
+
+def test_get_cellseg_projection_returns_boundaries_only_when_asked():
+    features = [{"type": "Feature", "properties": {"cell_id": 1},
+                 "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]]]}}]
+    geojson_field, blocks = _fake_geojson_block(features)
+    cs = {"MicronsPerPixel": 0.5, "GeoJSON": geojson_field}
+    cl = _FakeCloupeCellSegs({"CellSegs": [cs]}, 1, blocks, barcodes=["cellid_000000001-1"])
+    assert get_cellseg_projection(cl)["boundaries"] is None
+    b = get_cellseg_projection(cl, include_boundaries=True)["boundaries"]
+    assert b.n_polygons == 1 and b.x.tolist() == [0, 2, 2, 0, 0]
+
+
+# ---------------------------------------------------------------------------
+# TileReader: single tiles on demand from a real file (source for lazy,
+# e.g. dask-backed, full-resolution images).
+# ---------------------------------------------------------------------------
+
+def _write_tile_file(tmp_path, tiles_by_level, dims, tile_size, overlap):
+    """Write PNG tiles into one file; return a SpatialImageTiles-style dict."""
+    index, offset = {}, 5
+    path = tmp_path / "tiles.bin"
+    with open(path, "wb") as f:
+        f.write(b"\0" * offset)
+        for level, grid in tiles_by_level.items():
+            for (col, row), img in grid.items():
+                buf = io.BytesIO(); img.save(buf, format="PNG"); data = buf.getvalue()
+                f.write(data)
+                index[f"{level}/{col}_{row}.png"] = {"Start": offset, "End": offset + len(data)}
+                offset += len(data)
+    return str(path), {"Dims": list(dims), "TileSize": tile_size, "TileOverlap": overlap,
+                       "Name": "src.btf", "Tiles": index}
+
+
+def test_tile_reader_reassembles_every_level_exactly(tmp_path):
+    from cloupe_extract import TileReader
+    native = _noise_image(300, 205, seed=11)
+    tiles, level_imgs = _dzi_pyramid(native, tile_size=64, overlap=1, max_level=9, n_levels=3)
+    path, tile_set = _write_tile_file(tmp_path, tiles, native.size, 64, 1)
+    tr = TileReader(path, tile_set)
+    assert tr.levels == [7, 8, 9] and tr.max_level == 9 and tr.name == "src.btf"
+    for level, ref in level_imgs.items():
+        w, h = tr.level_size(level)
+        assert (w, h) == ref.size
+        ncol, nrow = tr.level_grid(level)
+        out = np.zeros((h, w, 3), dtype=np.uint8)
+        for row in range(nrow):
+            for col in range(ncol):
+                t = tr.read_tile(level, col, row)
+                out[row * 64: row * 64 + t.shape[0], col * 64: col * 64 + t.shape[1]] = t
+        assert np.array_equal(out, np.asarray(ref)), f"level {level}"
+    assert tr.read_tile(9, 99, 99) is None
+
+
+def test_tile_reader_is_picklable(tmp_path):
+    import pickle
+    from cloupe_extract import TileReader
+    native = _noise_image(70, 40, seed=12)
+    tiles, _ = _dzi_pyramid(native, tile_size=32, overlap=1, max_level=7, n_levels=1)
+    path, tile_set = _write_tile_file(tmp_path, tiles, native.size, 32, 1)
+    tr = pickle.loads(pickle.dumps(TileReader(path, tile_set)))
+    assert np.array_equal(tr.read_tile(7, 1, 0), np.asarray(native)[0:32, 32:64])
+
+
+def test_read_cloupe_binned_file_has_no_cell_boundaries(fake_cloupe):
+    d = read_cloupe(fake_cloupe, include_image=False, include_boundaries=True, verbose=False)
+    assert d.cell_boundaries is None

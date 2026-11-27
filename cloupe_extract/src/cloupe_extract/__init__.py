@@ -6,6 +6,7 @@ It has no knowledge of AnnData or Seurat itself.
 """
 
 from .extract import (
+    TileReader,
     UnvalidatedFormatVersionError,
     estimate_image_memory,
     extract_cloupe,
@@ -13,11 +14,13 @@ from .extract import (
     stitch_tiles,
     write_cloupe_data,
 )
-from .model import CloupeData, Labels
+from .model import CellBoundaries, CloupeData, Labels
 
 __all__ = [
+    "CellBoundaries",
     "CloupeData",
     "Labels",
+    "TileReader",
     "UnvalidatedFormatVersionError",
     "estimate_image_memory",
     "extract_cloupe",

@@ -26,10 +26,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+spatialdata = [
+    "spatialdata>=0.7",
+    "geopandas",
+    "shapely>=2",
+    "dask",
+]
 test = [
     "pytest",
     "squidpy",
     "pyarrow",
+    "spatialdata>=0.7",
+    "geopandas",
+    "shapely>=2",
+    "dask",
 ]
 
 [project.urls]

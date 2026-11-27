@@ -2,6 +2,11 @@
 
 Work for the JBT manuscript revision; see `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## New: `cloupe_to_spatialdata()`
+
+- **A SpatialData object that keeps the file's geometry** (JBT reviewer 2, comment 7). For cell-segmentation files it holds the exact cell polygons; for binned files, exact bin outlines. It also holds the full-resolution tissue image as a lazily read multiscale pyramid built from the `.cloupe`'s own tiles, plus the `AnnData` table annotating the shapes. Element names follow `spatialdata_io.visium_hd()`. On the public Kidney sample its polygons and counts are identical to that reader's output from Space Ranger's `outs/`: all 148,056 polygons exactly equal, 0 differing count entries. Kidney builds in ~6 s and CRC (516,880 bins) in ~13 s / 4.6 GB, since the image is not read until used. Optional dependencies: `pip install "loupe2py[spatialdata]"`.
+- **Space Ranger maps the Visium HD bin grid to the image with a homography, not an affine transform.** On CRC an affine fit leaves 1.1 px of residual, while a homography fits all 516,880 bin centres to 5e-10 px. Bin outlines are the grid corners mapped through that fitted homography.
+
 ## Major change: no more intermediate files
 
 - **`cloupe_to_anndata()` builds the object in memory from `cloupe_extract.read_cloupe()`.** It no longer writes and re-reads MTX/CSV text. On the public CRC sample (217 M nonzero counts) on an M1 Pro it takes 11 s / 5.2 GB max RSS without the image and 18 s / 5.5 GB with it, where the text round trip took ~11 min and ~10 GB. The Kidney sample takes 7 s. The RSS includes `layers["counts"]`, a deliberate second copy of the counts. Checked against the official `filtered_feature_bc_matrix`: 0 of 9.37 billion CRC matrix entries differ (0 of 2.68 billion for Kidney).
