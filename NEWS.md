@@ -1,3 +1,16 @@
+# loupe2py (development version)
+
+Work for the JBT manuscript revision; see `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
+
+## Bug fixes
+
+- **The tissue image was misplaced relative to the spots by up to ~4 bins** (cloupe_extract's tile-stitching fix; see its `NEWS.md`). `adata.obsm['spatial']` was always correct; the image in `adata.uns['spatial']` was not. Re-extract any object made with an earlier version if you overlay spots on the image.
+- **Barcodes excluded from Space Ranger's secondary analysis no longer sit at UMAP (0, 0) in an "Unassigned" cluster.** Their `obsm['X_umap']` rows are NaN and their `obs['sr_*']` cluster labels are missing (NaN), matching Space Ranger's own `analysis/` outputs, which omit them. New boolean `obs['sr_in_secondary_analysis']` marks them; their counts and positions are kept.
+
+## New features
+
+- `adata.uns['cloupe_provenance']`: sample name, description, pipeline name, library types and source image file, as recorded in the `.cloupe` file. The Space Ranger version is not recorded in `.cloupe` files.
+
 # loupe2py 0.5.0
 
 ## Breaking changes

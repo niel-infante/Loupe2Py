@@ -106,9 +106,13 @@ def cloupe_to_anndata(
     anndata.AnnData
         With obs columns library_id, in_tissue, array_row, array_col,
         total_counts, n_genes_by_counts, pct_counts_mt, plus any Space
-        Ranger clusterings (prefixed sr_) and user cell tracks; obsm
-        'spatial' and any embeddings (X_umap, etc.); uns['spatial'],
-        uns['cloupe_format_info'], uns['bin_size_um'].
+        Ranger clusterings (prefixed sr_), sr_in_secondary_analysis, and user
+        cell tracks; obsm 'spatial' and any embeddings (X_umap, etc.);
+        uns['spatial'], uns['cloupe_format_info'], uns['cloupe_provenance'],
+        uns['bin_size_um']. Barcodes Space Ranger excluded from secondary
+        analysis keep their counts and positions but have NaN embeddings
+        and missing (NaN) cluster labels, matching Space Ranger's own
+        analysis/ outputs, which omit them.
     """
     cloupe_path = os.path.abspath(os.path.expanduser(cloupe_path))
     if not os.path.exists(cloupe_path):
@@ -225,6 +229,12 @@ def cloupe_to_anndata(
                 + "\nExtraction proceeded, but treat results with extra scrutiny."
             )
         adata.uns["cloupe_format_info"] = fmt_info["versions"]
+        # What the file records about its own origin (sample name, pipeline,
+        # image source). Space Ranger's version is NOT recorded in .cloupe
+        # files, so pipeline_version is normally None.
+        adata.uns["cloupe_provenance"] = {
+            k: v for k, v in (fmt_info.get("provenance") or {}).items() if v is not None
+        }
         if sf.get("bin_size_um") is not None:
             adata.uns["bin_size_um"] = sf["bin_size_um"]
 
@@ -234,11 +244,23 @@ def cloupe_to_anndata(
             proj = pd.read_csv(proj_path)
             proj = _align_positions(proj, adata.obs_names)
             names = sorted({re.sub(r"_\d+$", "", c) for c in proj.columns})
+            excluded = np.ones(adata.n_obs, dtype=bool)
             for name in names:
                 cols = [c for c in proj.columns
                         if re.fullmatch(rf"{re.escape(name)}_\d+", c)]
-                adata.obsm[f"X_{name.lower()}"] = proj[cols].to_numpy()
+                emb = proj[cols].to_numpy(dtype=np.float64)
+                adata.obsm[f"X_{name.lower()}"] = emb
+                excluded &= np.isnan(emb).all(axis=1)
             print(f"Added reductions: {', '.join(n.lower() for n in names)}")
+            # Barcodes Space Ranger excluded from secondary analysis have NaN
+            # embeddings and no cluster assignment (they are absent from its
+            # own analysis/ outputs); flag them rather than drop them, since
+            # their counts and positions are still real.
+            adata.obs["sr_in_secondary_analysis"] = ~excluded
+            if excluded.any():
+                print(f"{int(excluded.sum()):,} barcode(s) were excluded from Space "
+                      "Ranger's secondary analysis: NaN embeddings, no cluster label "
+                      "(see obs['sr_in_secondary_analysis'])")
 
         # ---- Space Ranger clusterings -> obs['sr_<name>'] (categorical) ----
         cl_path = os.path.join(outdir, "clusterings.csv")

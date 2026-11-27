@@ -1,3 +1,18 @@
+# cloupe_extract (development version)
+
+Work for the JBT manuscript revision; see `../improvements/paper-revision-roadmap.md`. The release number is decided at release time.
+
+## Bug fixes
+
+- **Tissue image tiles were stitched one pixel too close together, shifting the image relative to the bins.** The `.cloupe` tile pyramid uses the Deep Zoom layout: each tile holds `TileSize` px of its own content plus `TileOverlap` px duplicated from each neighbor (on real files: 512 px tiles with a 1 px overlap, so tile 0_0 is 513 px and interior tiles 514 px). `stitch_tiles()` placed tiles `TileSize - TileOverlap` = 511 px apart instead of 512, so each tile landed one pixel up and left of the one before it. The error accumulated across the image and left the last columns and rows blank. Measured on the public CRC sample against the official `tissue_hires_image.png`, by phase correlation on a 3x3 grid across the capture area: the old reconstruction was offset by up to 116 native px (31.7 um, about 4 bins of 8 um), and its global Pearson r was 0.795, the 0.79 reported in the submitted manuscript. After the fix: max offset 0.7 px (0.2 um), r = 0.998. Reported by a JBT reviewer. Bin coordinates were always correct; only the image was misplaced. **Re-extract any tissue image produced by an earlier version.**
+- **Barcodes Space Ranger excluded from secondary analysis were given real-looking UMAP coordinates of (0, 0) and an "Unassigned" cluster.** The `.cloupe` stores them with an all-zero embedding row and an out-of-range cluster key. On the public CRC sample these are exactly the 517 barcodes absent from the official `analysis/` outputs (UMAP and every clustering). They are now NaN in every embedding (new `get_embeddings()`) and have no cluster assignment (`read_clusterings()` returns `None`), and the file writer emits `NA` for both. Their counts and positions are unaffected. New `in_secondary_analysis()` derives the flag the downstream packages expose. Reported by a JBT reviewer.
+- **Cell-segmentation cells with no position data were placed at (0, 0).** Never observed in a real file, but if a cell has neither a polygon nor a rect, its position is now NaN (with a printed warning) instead of a real-looking position at the image corner. This also fixed a related path: the rect fallback copied 0.0 in for barcodes it had no rects for either.
+
+## New features
+
+- **`stitch_tiles(region=(x0, y0, x1, y1))`** reconstructs just a rectangle of the image, given in native pixel coordinates, decoding only the tiles it intersects. A small window of a multi-billion-pixel image no longer needs the whole image in memory.
+- **`read_provenance()`**: what the `.cloupe` records about its own origin (sample name, description, pipeline name, library types, source image file name), now written to `format_info.json` under `"provenance"`. Note that **the Space Ranger version is not recorded in `.cloupe` files**: the field exists but is empty in every file checked (Space Ranger 4.0.1 and 4.1.0), so it cannot be recovered from a `.cloupe` and must come from the run's own outputs.
+
 # cloupe_extract 0.4.0
 
 ## New features

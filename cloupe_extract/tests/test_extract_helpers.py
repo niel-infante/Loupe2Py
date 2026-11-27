@@ -11,6 +11,7 @@ import cloupe_extract.extract as extract_module
 from cloupe_extract.extract import (
     UnvalidatedFormatVersionError,
     _cellseg_positions_from_geojson,
+    _fmt_num,
     _polygon_centroid,
     _select_pyramid_level,
     _spot_diam_from_spatial,
@@ -19,7 +20,11 @@ from cloupe_extract.extract import (
     exclude_synthetic_totals,
     extract_cloupe,
     get_cellseg_projection,
+    get_embeddings,
+    in_secondary_analysis,
     parse_array_position,
+    read_clusterings,
+    read_provenance,
     stitch_tiles,
     target_image_size,
 )
@@ -617,6 +622,113 @@ def test_stitch_tiles_returns_none_when_no_tiles_present():
 
 
 # ---------------------------------------------------------------------------
+# stitch_tiles() -- Deep Zoom tile layout (TileOverlap > 0).
+#
+# Real .cloupe pyramids store each tile as TileSize px of its own content
+# plus TileOverlap px duplicated from each existing neighbor (Deep Zoom/DZI).
+# Up to 0.4.0 tiles were placed (TileSize - TileOverlap) apart, shifting
+# every tile one pixel per tile index -- a drift of ~79-127 px across the
+# capture area of the public CRC sample, reported by a JBT reviewer. The
+# solid-color fixtures above all use TileOverlap=0, where the old and new
+# placement agree, so they could never have caught it. These cut random
+# noise into genuine DZI tiles, so any misplacement breaks pixel equality.
+# ---------------------------------------------------------------------------
+
+def _noise_image(w, h, seed=0):
+    rng = np.random.default_rng(seed)
+    return Image.fromarray(rng.integers(0, 256, size=(h, w, 3), dtype=np.uint8), "RGB")
+
+
+def _dzi_tiles(level_img, tile_size, overlap):
+    """Cut one pyramid level into Deep Zoom tiles: each tile is its own
+    TileSize x TileSize content plus `overlap` px from each existing
+    neighbor, clipped at the level's edges."""
+    w, h = level_img.size
+    grid = {}
+    for row in range(-(-h // tile_size)):
+        for col in range(-(-w // tile_size)):
+            x0 = max(0, col * tile_size - overlap)
+            y0 = max(0, row * tile_size - overlap)
+            x1 = min(w, (col + 1) * tile_size + overlap)
+            y1 = min(h, (row + 1) * tile_size + overlap)
+            grid[(col, row)] = level_img.crop((x0, y0, x1, y1))
+    return grid
+
+
+def _dzi_pyramid(native, tile_size, overlap, max_level, n_levels):
+    """{level: tiles} for the native image and n_levels-1 coarser levels,
+    each level ceil(native / 2^k) in size (the DZI convention). Returns the
+    tiles plus the level images themselves, for comparison."""
+    w, h = native.size
+    tiles, level_imgs = {}, {}
+    for k in range(n_levels):
+        d = 2 ** k
+        img = native if k == 0 else native.resize((-(-w // d), -(-h // d)), Image.BOX)
+        level_imgs[max_level - k] = img
+        tiles[max_level - k] = _dzi_tiles(img, tile_size, overlap)
+    return tiles, level_imgs
+
+
+@pytest.mark.parametrize("overlap", [1, 2])
+def test_stitch_tiles_reassembles_deep_zoom_tiles_pixel_exact(overlap):
+    native = _noise_image(300, 205)
+    tiles, _ = _dzi_pyramid(native, tile_size=64, overlap=overlap, max_level=9, n_levels=1)
+    # Sanity-check the fixture matches the real layout: corner tile is
+    # TileSize + overlap, interior tiles TileSize + 2*overlap.
+    assert tiles[9][(0, 0)].size == (64 + overlap, 64 + overlap)
+    assert tiles[9][(1, 1)].size == (64 + 2 * overlap, 64 + 2 * overlap)
+    cl = _FakeCloupeTiles(dims=native.size, tile_size=64, tiles=tiles, tile_overlap=overlap)
+    img = stitch_tiles(cl)
+    assert img.size == native.size
+    assert np.array_equal(np.asarray(img), np.asarray(native))
+
+
+def test_stitch_tiles_deep_zoom_coarser_level_is_pixel_exact():
+    native = _noise_image(300, 205, seed=1)
+    tiles, level_imgs = _dzi_pyramid(native, tile_size=32, overlap=1, max_level=9, n_levels=3)
+    cl = _FakeCloupeTiles(dims=native.size, tile_size=32, tiles=tiles, tile_overlap=1)
+    img = stitch_tiles(cl, target_level=7)
+    assert img.size == level_imgs[7].size == (75, 52)
+    assert np.array_equal(np.asarray(img), np.asarray(level_imgs[7]))
+
+
+def test_stitch_tiles_region_matches_crop_of_full_image():
+    native = _noise_image(300, 205, seed=2)
+    tiles, _ = _dzi_pyramid(native, tile_size=64, overlap=1, max_level=9, n_levels=1)
+    cl = _FakeCloupeTiles(dims=native.size, tile_size=64, tiles=tiles, tile_overlap=1)
+    region = (37, 50, 201, 133)  # spans tile boundaries in both directions
+    img = stitch_tiles(cl, region=region)
+    assert np.array_equal(np.asarray(img), np.asarray(native.crop(region)))
+
+
+def test_stitch_tiles_region_only_decodes_intersecting_tiles():
+    native = _noise_image(300, 205, seed=3)
+    tiles, _ = _dzi_pyramid(native, tile_size=64, overlap=1, max_level=9, n_levels=1)
+    cl = _FakeCloupeTiles(dims=native.size, tile_size=64, tiles=tiles, tile_overlap=1)
+    reads = []
+    original = cl.read_block
+    cl.read_block = lambda s, e, **kw: reads.append((s, e)) or original(s, e)
+    stitch_tiles(cl, region=(70, 70, 120, 120))  # inside tile (1, 1) only
+    assert len(reads) == 1
+
+
+def test_stitch_tiles_region_is_clipped_to_image():
+    native = _noise_image(100, 80, seed=4)
+    tiles, _ = _dzi_pyramid(native, tile_size=32, overlap=1, max_level=7, n_levels=1)
+    cl = _FakeCloupeTiles(dims=native.size, tile_size=32, tiles=tiles, tile_overlap=1)
+    img = stitch_tiles(cl, region=(-20, 60, 50, 500))
+    assert np.array_equal(np.asarray(img), np.asarray(native.crop((0, 60, 50, 80))))
+
+
+def test_stitch_tiles_region_outside_image_raises():
+    native = _noise_image(100, 80, seed=5)
+    tiles, _ = _dzi_pyramid(native, tile_size=32, overlap=1, max_level=7, n_levels=1)
+    cl = _FakeCloupeTiles(dims=native.size, tile_size=32, tiles=tiles, tile_overlap=1)
+    with pytest.raises(ValueError, match="does not overlap"):
+        stitch_tiles(cl, region=(200, 200, 300, 300))
+
+
+# ---------------------------------------------------------------------------
 # target_image_size() -- the pure px_per_bin -> (width, height) computation
 # extract_cloupe() uses to drive stitch_tiles()'s target_size.
 # ---------------------------------------------------------------------------
@@ -831,3 +943,121 @@ def test_estimate_image_memory_raises_without_image_tiles(monkeypatch):
     monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
     with pytest.raises(ValueError, match="tissue image tiles"):
         estimate_image_memory("fake.cloupe")
+
+
+# ---------------------------------------------------------------------------
+# Barcodes excluded from Space Ranger's secondary analysis (fixed after 0.4.0).
+#
+# The .cloupe stores them with an all-zero embedding row and an out-of-range
+# (-1) cluster key. On the public CRC sample these are exactly the 517
+# barcodes absent from the official analysis/ outputs. They used to come
+# out as a fake point at UMAP (0, 0) and an "Unassigned" pseudo-cluster.
+# ---------------------------------------------------------------------------
+
+class _FakeCloupeBlocks:
+    """Fake with arbitrary named blocks: read_block() returns raw bytes, or
+    parsed JSON when as_json=True."""
+
+    def __init__(self, index_block=None, projections=None, runs=None, blocks=None):
+        self.index_block = index_block or {}
+        self.projections = projections or []
+        self.runs = runs or []
+        self._blocks = blocks or {}
+
+    def read_block(self, start, end, as_json=False, verbose=False):
+        data = self._blocks[(start, end)]
+        return json.loads(data) if as_json else data
+
+
+def test_get_embeddings_turns_all_zero_rows_into_nan_and_skips_spatial():
+    cl = _FakeCloupeBlocks(projections=[
+        {"name": "UMAP", "ndim": 2, "coordinates": [[1.5, 0.0, 0.0], [2.5, 0.0, 3.0]]},
+        {"name": "Spatial", "ndim": 3, "coordinates": [[0.0] * 3, [0.0] * 3, [1.0] * 3]},
+        {"name": "Fiducials", "ndim": 3, "coordinates": [[0.0], [0.0], [1.0]]},
+    ])
+    emb = get_embeddings(cl)
+    assert list(emb) == ["UMAP"]
+    umap = emb["UMAP"]
+    assert umap.shape == (3, 2)
+    assert umap[0].tolist() == [1.5, 2.5]
+    assert np.isnan(umap[1]).all()          # (0, 0) -> excluded
+    assert umap[2].tolist() == [0.0, 3.0]   # a single zero coordinate is real data
+
+
+def test_in_secondary_analysis_requires_nan_in_every_embedding():
+    a = np.array([[1.0, 2.0], [np.nan, np.nan], [np.nan, np.nan]])
+    b = np.array([[1.0, 2.0], [np.nan, np.nan], [5.0, 6.0]])
+    assert in_secondary_analysis({"A": a, "B": b}, 3).tolist() == [True, False, True]
+    assert in_secondary_analysis({}, 2).tolist() == [True, True]
+
+
+def test_read_clusterings_returns_none_for_unassigned_keys():
+    keys = np.array([0, -1, 1, 5], dtype=np.int16).tobytes()
+    meta = json.dumps({"groups": ["Cluster 1", "Cluster 2"]}).encode()
+    cl = _FakeCloupeBlocks(
+        index_block={"Clusterings": [{
+            "Name": "Graph-based",
+            "Assignments": {"Start": 0, "End": len(keys), "ArraySize": 4},
+            "Metadata": {"Start": 100, "End": 100 + len(meta)},
+        }]},
+        blocks={(0, len(keys)): keys, (100, 100 + len(meta)): meta},
+    )
+    assert read_clusterings(cl) == {"Graph-based": ["Cluster 1", None, "Cluster 2", None]}
+
+
+def test_read_provenance_reports_what_the_file_records():
+    cl = _FakeCloupeBlocks(
+        index_block={"SpatialImageTiles": [{"Name": "sample_image.btf"}]},
+        runs=[{
+            "Name": "Visium_HD_Human_Colon_Cancer",
+            "Description": "Gene expression library",
+            "Metadata": {
+                "RawPipelineMetadata": {"PipelineName": "SPATIAL_RNA_COUNTER_PD",
+                                        "PipelineVersion": ""},
+                "LoupeMetadata": {"PipelineVersion": "",
+                                  "LibraryTypes": {"GeneExpression": True, "ATAC": False}},
+            },
+        }],
+    )
+    prov = read_provenance(cl)
+    assert prov == {
+        "sample_name": "Visium_HD_Human_Colon_Cancer",
+        "description": "Gene expression library",
+        "pipeline_name": "SPATIAL_RNA_COUNTER_PD",
+        "pipeline_version": None,   # empty in every real file checked
+        "library_types": ["GeneExpression"],
+        "image_source": "sample_image.btf",
+    }
+
+
+def test_read_provenance_tolerates_missing_sections():
+    prov = read_provenance(_FakeCloupe(header={}, index_block={}))
+    assert set(prov.values()) == {None}
+
+
+def test_get_cellseg_projection_leaves_cells_without_data_as_nan():
+    # One rect, assigned to barcode 0; barcode 1 has no polygon and no rect.
+    centers = np.array([10.0, 20.0], dtype=np.float64).tobytes()  # x0, then y0
+    bi = np.array([0], dtype=np.int32).tobytes()
+    cs = {
+        "MicronsPerPixel": 0.5, "RectCount": 1,
+        "Centers": {"Start": 0, "End": len(centers)},
+        "BarcodeIndices": {"Start": 100, "End": 100 + len(bi)},
+    }
+    cl = _FakeCloupeCellSegs(
+        {"CellSegs": [cs]}, 2,
+        {(0, len(centers)): centers, (100, 100 + len(bi)): bi},
+    )
+    result = get_cellseg_projection(cl)
+    assert result["pxl_col"][0] == 10.0 and result["pxl_row"][0] == 20.0
+    assert np.isnan(result["pxl_col"][1]) and np.isnan(result["pxl_row"][1])
+
+
+def test_parse_array_position_tolerates_nan_pixels():
+    assert parse_array_position("cellid_000000001-1", float("nan"), float("nan"), 10.0) == (0, 0)
+
+
+def test_fmt_num_writes_na_for_missing():
+    assert _fmt_num(1.23456, 4) == "1.2346"
+    assert _fmt_num(float("nan"), 4) == "NA"
+    assert _fmt_num(None, 4) == "NA"

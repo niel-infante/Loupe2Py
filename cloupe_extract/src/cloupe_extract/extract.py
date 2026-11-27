@@ -29,13 +29,17 @@ Outputs written to outdir:
     tissue_positions.csv     - spatial coordinates
     scalefactors_json.json   - scale factors for image alignment
     tissue_hires_image.png   - stitched tissue image (if tiles present)
-    projections.csv          - UMAP and other embeddings
+    projections.csv          - UMAP and other embeddings (NA for barcodes
+                                Space Ranger excluded from secondary analysis)
     clusterings.csv          - Spaceranger graph and k-means cluster labels
+                                (NA for the same excluded barcodes)
     celltracks.csv           - user-created annotations (if any)
     format_info.json         - detected .cloupe format versions + any
                                 unvalidated-version warnings (written even
                                 when version_check=True raises, so the
-                                detected versions are still on record)
+                                detected versions are still on record), plus
+                                "provenance": what the file records about its
+                                own origin (see read_provenance())
 
 Requires: scipy, numpy, Pillow. The .cloupe binary parser (cellgeni/cloupe)
 is vendored in cloupe_extract._vendor.cloupe -- no external install or path
@@ -227,7 +231,44 @@ def _select_pyramid_level(img_w, img_h, levels, target_level=None, target_size=N
     return src_level, level_w, level_h, resize_to
 
 
-def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
+def _tile_layout(tile_size, tile_overlap, col, row):
+    """Where one Deep Zoom tile's own content sits, within its level.
+
+    The .cloupe tile pyramid uses the Deep Zoom (DZI) convention: each tile
+    stores TileSize x TileSize pixels of its own content plus TileOverlap
+    pixels duplicated from each neighbor that exists. So tile (0, 0) is
+    (TileSize + overlap) wide, interior tiles are (TileSize + 2*overlap),
+    and the edge tiles are shorter. A tile's own content starts at
+    (col * TileSize, row * TileSize) in level pixel coordinates, at local
+    offset (overlap if col > 0 else 0, overlap if row > 0 else 0) inside the
+    tile image. Confirmed on a real Visium HD file (TileSize=512,
+    TileOverlap=1): tile 0_0 is 513x513, interior tiles 514x514, and column 0
+    of tile (c+1, r) is pixel-identical to column 512 of tile (c, r).
+
+    Returns (x0, y0, lead_x, lead_y): the level-space origin of the tile's
+    own content, and how many leading overlap pixels to skip in the tile.
+    """
+    lead_x = tile_overlap if col > 0 else 0
+    lead_y = tile_overlap if row > 0 else 0
+    return col * tile_size, row * tile_size, lead_x, lead_y
+
+
+def _normalize_region(region, img_w, img_h):
+    """Clip a native-pixel (x0, y0, x1, y1) region to the image; None means
+    the whole image. Raises ValueError for a region with no overlap."""
+    if region is None:
+        return 0, 0, img_w, img_h
+    x0, y0, x1, y1 = (int(round(v)) for v in region)
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(img_w, x1), min(img_h, y1)
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError(
+            f"region {tuple(region)} does not overlap the {img_w}x{img_h} image"
+        )
+    return x0, y0, x1, y1
+
+
+def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
     """Reconstruct a tissue image from the cloupe tile pyramid.
 
     Parameters
@@ -241,16 +282,31 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
         below). Passing target_level explicitly alongside target_size is a
         fully deliberate call and may upsample.
     target_size : (width, height), optional
-        Desired output pixel dimensions. None (default) means no resize --
-        the output is exactly the selected level's own resolution (for the
-        default target_level=None this reproduces the old, only behavior:
+        Desired output pixel dimensions (of the region, if one is given).
+        None (default) means no resize -- the output is exactly the selected
+        level's own resolution (for the default target_level=None this is
         the full native image, unchanged).
+    region : (x0, y0, x1, y1), optional
+        Only reconstruct this rectangle, given in NATIVE full-resolution
+        pixel coordinates (the same frame as pxl_col/pxl_row), clipped to
+        the image. Only the tiles intersecting it are decoded, so a small
+        region of a multi-billion-pixel image is cheap. None (default) means
+        the whole image. At a coarser source level the region's edges are
+        rounded outward to that level's pixel grid.
 
     Returns
     -------
     PIL.Image, or None if no tiles are present or Pillow is missing.
 
-    Two things used to be broken here, both fixed by the same mechanism.
+    Tile placement follows the Deep Zoom layout -- see _tile_layout(). Up to
+    cloupe_extract 0.4.0 tiles were instead placed (TileSize - TileOverlap)
+    apart, i.e. every 511 px for 512 px tiles with a 1 px overlap. That
+    shifted each tile one pixel up and left of the one before it, an error
+    that accumulated across the image (~79-127 px, 22-35 um, across the
+    capture area of the public CRC sample) and left the last columns and
+    rows blank. Reported by a JBT reviewer; fixed after 0.4.0.
+
+    Two older bugs were fixed by the level-sizing mechanism below.
     (1) Any explicit target_level other than the default always allocated a
     canvas at the tile set's full NATIVE Dims, then pasted that level's
     (spatially coarser, so fewer and smaller-footprint) tiles using the
@@ -264,9 +320,8 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
     billion pixel sample. The fix for both: size the canvas to the
     *selected level's own* resolution (each level's tiles are already
     correctly numbered within that level's own downsampled grid, using the
-    same TileSize/stride/overlap at every level -- only the canvas
-    allocation was ever wrong), then apply one final resize to the actual
-    requested target_size if given.
+    same Deep Zoom TileSize/overlap layout at every level), then apply one
+    final resize to the actual requested target_size if given.
     """
     if not _HAS_PILLOW:
         print("[cloupe] Pillow not installed - skipping image extraction "
@@ -285,47 +340,61 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None):
     img_w, img_h = ts["Dims"]
     tile_size = ts["TileSize"]
     tile_overlap = ts.get("TileOverlap", 0)
-    stride = tile_size - tile_overlap
 
+    # Region in native pixels (the whole image by default). Level selection
+    # is driven by the region's own size, so for region=None this is exactly
+    # the whole-image selection estimate_image_memory() also predicts.
+    rx0, ry0, rx1, ry1 = _normalize_region(region, img_w, img_h)
     levels = sorted({int(k.split("/")[0]) for k in tiles})
-    src_level, level_w, level_h, resize_to = _select_pyramid_level(
-        img_w, img_h, levels, target_level=target_level, target_size=target_size
+    src_level, _, _, resize_to = _select_pyramid_level(
+        rx1 - rx0, ry1 - ry0, levels,
+        target_level=target_level, target_size=target_size,
     )
 
-    level_tiles = {k: v for k, v in tiles.items()
-                   if k.startswith(f"{src_level}/")}
+    # The same region in the source level's own pixel grid, rounded outward.
+    d = 2 ** (max(levels) - src_level)
+    full_lw, full_lh = -(-img_w // d), -(-img_h // d)  # ceil division
+    lx0, ly0 = rx0 // d, ry0 // d
+    lx1, ly1 = min(full_lw, -(-rx1 // d)), min(full_lh, -(-ry1 // d))
+    level_w, level_h = lx1 - lx0, ly1 - ly0
 
-    # Detect image mode from first tile
-    first_key = sorted(level_tiles)[0]
-    first_bytes = cloupe_obj.read_block(
-        level_tiles[first_key]["Start"], level_tiles[first_key]["End"]
-    )
-    first_img = Image.open(io.BytesIO(first_bytes))
-    mode = first_img.mode
+    # Only the tiles intersecting the region, in a deterministic order.
+    tile_keys = []
+    for row in range(ly0 // tile_size, (ly1 - 1) // tile_size + 1):
+        for col in range(lx0 // tile_size, (lx1 - 1) // tile_size + 1):
+            key = f"{src_level}/{col}_{row}.png"
+            if key in tiles:
+                tile_keys.append((key, col, row))
+    if not tile_keys:
+        return None
 
-    canvas = Image.new(mode, (level_w, level_h))
+    canvas = None
+    for key, col, row in tile_keys:
+        info = tiles[key]
+        tile_img = Image.open(io.BytesIO(
+            cloupe_obj.read_block(info["Start"], info["End"])
+        ))
+        if canvas is None:
+            # Mode comes from the source tiles (could be "P" or "L"); it is
+            # normalized to RGB after stitching, below.
+            canvas = Image.new(tile_img.mode, (level_w, level_h))
 
-    for tile_key, tile_info in sorted(level_tiles.items()):
-        _, col_row = tile_key.split("/")
-        col_s, row_s = col_row.replace(".png", "").split("_")
-        col, row = int(col_s), int(row_s)
+        # This tile's own content (overlap stripped) spans level pixels
+        # [x0, x0 + tile_size) x [y0, y0 + tile_size), clipped to the level.
+        x0, y0, lead_x, lead_y = _tile_layout(tile_size, tile_overlap, col, row)
+        cx0, cy0 = max(x0, lx0), max(y0, ly0)
+        cx1 = min(x0 + tile_size, lx1, x0 + tile_img.width - lead_x)
+        cy1 = min(y0 + tile_size, ly1, y0 + tile_img.height - lead_y)
+        if cx1 <= cx0 or cy1 <= cy0:
+            continue
+        piece = tile_img.crop((
+            cx0 - x0 + lead_x, cy0 - y0 + lead_y,
+            cx1 - x0 + lead_x, cy1 - y0 + lead_y,
+        ))
+        canvas.paste(piece, (cx0 - lx0, cy0 - ly0))
 
-        x0 = col * stride
-        y0 = row * stride
-
-        tile_bytes = cloupe_obj.read_block(tile_info["Start"], tile_info["End"])
-        tile_img = Image.open(io.BytesIO(tile_bytes))
-
-        # Crop tile to canvas bounds (last tile may extend beyond image edge)
-        x1 = min(x0 + tile_img.width, level_w)
-        y1 = min(y0 + tile_img.height, level_h)
-        tile_crop = tile_img.crop((0, 0, x1 - x0, y1 - y0))
-        canvas.paste(tile_crop, (x0, y0))
-
-    # Tile mode is auto-detected from the source tiles above and could be
-    # palette ("P") or grayscale ("L"); force a standard 3-channel RGB image
-    # so downstream consumers always get a consistent array shape regardless
-    # of the source tile mode.
+    # Force a standard 3-channel RGB image so downstream consumers always get
+    # a consistent array shape regardless of the source tile mode.
     canvas = canvas.convert("RGB")
 
     if resize_to is not None and (level_w, level_h) != tuple(resize_to):
@@ -610,16 +679,21 @@ def get_cellseg_projection(cloupe_obj):
         rect_col, rect_row, rect_found = _cellseg_positions_from_rects(
             cloupe_obj, cs, n_barcodes
         )
-        need = ~found
+        # Only take rect positions that exist: for a barcode with no rects
+        # either, _cellseg_positions_from_rects() reports 0/1 = 0.0, which
+        # must not be copied in as if it were a real position.
+        need = ~found & rect_found
         pxl_col[need] = rect_col[need]
         pxl_row[need] = rect_row[need]
         found = found | rect_found
 
     # Any barcode with no position from either source (never observed, but
-    # not structurally impossible) reports (0, 0) rather than NaN, matching
-    # this function's long-standing contract for "no data" cells.
-    pxl_col = np.nan_to_num(pxl_col, nan=0.0)
-    pxl_row = np.nan_to_num(pxl_row, nan=0.0)
+    # not structurally impossible) stays NaN. Up to 0.4.0 it was reported
+    # as (0, 0), a real-looking position at the image corner.
+    n_missing = int((~found).sum())
+    if n_missing:
+        print(f"[cloupe] WARNING: {n_missing} cell(s) have no segmentation "
+              "data; their position is NaN", flush=True)
 
     return {
         "pxl_col": pxl_col.tolist(),
@@ -710,7 +784,7 @@ def parse_array_position(barcode, pxl_row, pxl_col, bin_px):
     m = _HD_BARCODE_RE.match(barcode)
     if m:
         return int(m.group(1)), int(m.group(2))
-    if bin_px:
+    if bin_px and np.isfinite(pxl_row) and np.isfinite(pxl_col):
         return int(round(pxl_row / bin_px)), int(round(pxl_col / bin_px))
     return 0, 0
 
@@ -720,7 +794,17 @@ def parse_array_position(barcode, pxl_row, pxl_col, bin_px):
 # ---------------------------------------------------------------------------
 
 def read_clusterings(cloupe_obj):
-    """Return dict: clustering_name -> list of cluster labels (str or 'Unassigned')."""
+    """Return dict: clustering_name -> list of cluster labels (str, or None).
+
+    None marks a barcode with no assignment (a group key outside the
+    clustering's groups list, -1 in practice). These are exactly the
+    barcodes Space Ranger excluded from secondary analysis: on the public
+    CRC sample all 517 of them are unassigned in all 10 clusterings, and
+    they are the same 517 barcodes absent from the official
+    analysis/clustering/*/clusters.csv and the official UMAP. Up to 0.4.0
+    they were labelled "Unassigned", which made them look like an extra
+    cluster; Space Ranger's own output omits them.
+    """
     result = {}
     for cl in cloupe_obj.index_block.get("Clusterings", []):
         name = cl.get("Name", "Clustering")
@@ -740,7 +824,7 @@ def read_clusterings(cloupe_obj):
             groups = meta.get("groups", [])
 
             labels = [
-                groups[k] if (k >= 0 and k < len(groups)) else "Unassigned"
+                groups[k] if (k >= 0 and k < len(groups)) else None
                 for k in keys
             ]
             result[name] = labels
@@ -748,6 +832,89 @@ def read_clusterings(cloupe_obj):
             print(f"[cloupe] Warning: could not read clustering '{name}': {exc}",
                   flush=True)
     return result
+
+
+# ---------------------------------------------------------------------------
+# Non-spatial embeddings (UMAP, ...)
+# ---------------------------------------------------------------------------
+
+_SPATIAL_PROJECTIONS = ("spatial", "fiducials")
+
+
+def get_embeddings(cloupe_obj):
+    """Non-spatial projections as {name: float64 array (n_barcodes, ndim)}.
+
+    Barcodes Space Ranger excluded from secondary analysis are stored in the
+    .cloupe with an all-zero row; they are returned as NaN rows instead.
+    Verified on the public CRC sample: its 517 all-zero UMAP rows are
+    exactly the 517 barcodes absent from the official
+    analysis/umap/gene_expression_2_components/projection.csv, and every
+    other row matches the official UMAP to ~1e-15. (A genuine embedding
+    point at exactly (0, 0) in float64 is not a practical concern.) Up to
+    0.4.0 these barcodes were returned at (0, 0), where they drew a spurious
+    point cloud at the origin.
+    """
+    result = {}
+    for p in cloupe_obj.projections:
+        if p["name"].lower() in _SPATIAL_PROJECTIONS:
+            continue
+        coords = np.column_stack(
+            [np.asarray(p["coordinates"][d], dtype=np.float64) for d in range(p["ndim"])]
+        )
+        coords[np.all(coords == 0.0, axis=1)] = np.nan
+        result[p["name"]] = coords
+    return result
+
+
+def in_secondary_analysis(embeddings, n_barcodes):
+    """Boolean array: False for barcodes Space Ranger excluded from secondary
+    analysis, i.e. NaN in every embedding. All True when there are no
+    embeddings to judge by."""
+    if not embeddings:
+        return np.ones(n_barcodes, dtype=bool)
+    excluded = np.ones(n_barcodes, dtype=bool)
+    for coords in embeddings.values():
+        excluded &= np.isnan(coords).all(axis=1)
+    return ~excluded
+
+
+# ---------------------------------------------------------------------------
+# Provenance
+# ---------------------------------------------------------------------------
+
+def read_provenance(cloupe_obj):
+    """What the .cloupe itself records about where it came from.
+
+    Returns a dict with keys sample_name, description, pipeline_name,
+    pipeline_version, library_types, image_source. Any field the file does
+    not record is None.
+
+    Note: pipeline_version is None for every Space Ranger .cloupe checked so
+    far (the CRC and Kidney public samples, Space Ranger 4.0.1, and an
+    in-house 4.1.0 run): the field exists but is empty. The Space Ranger
+    version therefore cannot be recovered from a .cloupe file and must come
+    from the run's own outputs.
+    """
+    runs = getattr(cloupe_obj, "runs", None) or []
+    run = runs[0] if runs else {}
+    meta = run.get("Metadata") or {}
+    raw = meta.get("RawPipelineMetadata") or {}
+    loupe = meta.get("LoupeMetadata") or {}
+    lib_types = loupe.get("LibraryTypes") or {}
+    tiles = cloupe_obj.index_block.get("SpatialImageTiles") or []
+
+    def _str_or_none(v):
+        return v if isinstance(v, str) and v else None
+
+    return {
+        "sample_name": _str_or_none(run.get("Name")),
+        "description": _str_or_none(run.get("Description")),
+        "pipeline_name": _str_or_none(raw.get("PipelineName")),
+        "pipeline_version": (_str_or_none(raw.get("PipelineVersion"))
+                             or _str_or_none(loupe.get("PipelineVersion"))),
+        "library_types": sorted(k for k, v in lib_types.items() if v) or None,
+        "image_source": _str_or_none(tiles[0].get("Name")) if tiles else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -788,6 +955,14 @@ def exclude_synthetic_totals(feature_ids, feature_names, csr):
 # ---------------------------------------------------------------------------
 # Main extraction function
 # ---------------------------------------------------------------------------
+
+def _fmt_num(v, decimals):
+    """Fixed-point number for the CSV writers, or NA for NaN/None (NA is
+    read as missing by both pandas.read_csv and R's read.csv defaults)."""
+    if v is None or not np.isfinite(v):
+        return "NA"
+    return f"{v:.{decimals}f}"
+
 
 def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, px_per_bin=4.0):
     """Extract everything from a .cloupe file into outdir.
@@ -859,6 +1034,7 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
     # shouldn't have. version_check=False downgrades this to a warning and
     # puts the responsibility explicitly on the caller.
     fmt_info = check_format_version(cl)
+    fmt_info["provenance"] = read_provenance(cl)
     for w in fmt_info["warnings"]:
         print(f"[cloupe] WARNING: {w}", flush=True)
     format_info_path = os.path.join(outdir, "format_info.json")
@@ -942,7 +1118,7 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
                 pc = pxl_col[i]
                 pr = pxl_row[i]
                 ar, ac = parse_array_position(bc, pr, pc, bin_px)
-                f.write(f"{bc},1,{ar},{ac},{pr:.4f},{pc:.4f}\n")
+                f.write(f"{bc},1,{ar},{ac},{_fmt_num(pr, 4)},{_fmt_num(pc, 4)}\n")
         else:
             for bc in barcodes:
                 f.write(f"{bc},1,0,0,0.0,0.0\n")
@@ -1000,33 +1176,37 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
         w, h = img.size
         print(f"[cloupe] Image saved: {w}x{h} px", flush=True)
 
-    # Non-spatial projections (UMAP, tSNE, ...)
-    other_projs = [
-        p for p in cl.projections
-        if p["name"].lower() not in ("spatial", "fiducials")
-    ]
-    if other_projs:
+    # Non-spatial projections (UMAP, tSNE, ...). Barcodes excluded from
+    # Space Ranger's secondary analysis are NaN -> written as NA.
+    embeddings = get_embeddings(cl)
+    if embeddings:
         with open(os.path.join(outdir, "projections.csv"), "w") as f:
             header = ["barcode"]
-            for p in other_projs:
-                for d in range(p["ndim"]):
-                    header.append(f"{p['name']}_{d + 1}")
+            for name, coords in embeddings.items():
+                for d in range(coords.shape[1]):
+                    header.append(f"{name}_{d + 1}")
             f.write(",".join(header) + "\n")
             for i, bc in enumerate(barcodes):
                 row = [bc]
-                for p in other_projs:
-                    for d in range(p["ndim"]):
-                        row.append(f"{p['coordinates'][d][i]:.6f}")
+                for coords in embeddings.values():
+                    row.extend(_fmt_num(v, 6) for v in coords[i])
                 f.write(",".join(row) + "\n")
+        n_excl = int((~in_secondary_analysis(embeddings, n_barcodes)).sum())
+        if n_excl:
+            print(f"[cloupe] {n_excl:,} barcode(s) were excluded from Space Ranger's "
+                  "secondary analysis (no UMAP/clustering; set to NA)", flush=True)
 
-    # Spaceranger clusterings
+    # Spaceranger clusterings (None = unassigned -> NA)
     clusterings = read_clusterings(cl)
     if clusterings:
         cl_names = list(clusterings.keys())
         with open(os.path.join(outdir, "clusterings.csv"), "w") as f:
             f.write("barcode," + ",".join(cl_names) + "\n")
             for i, bc in enumerate(barcodes):
-                row = [bc] + [clusterings[n][i] for n in cl_names]
+                row = [bc] + [
+                    "NA" if clusterings[n][i] is None else clusterings[n][i]
+                    for n in cl_names
+                ]
                 f.write(",".join(row) + "\n")
 
     # User cell tracks
