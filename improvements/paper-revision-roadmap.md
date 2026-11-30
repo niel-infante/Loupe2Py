@@ -12,7 +12,7 @@
 | 1 — Core correctness fixes | **DONE** 2026-11-27 (results below; both front ends checked end to end on Kidney) |
 | 2 — Remove text intermediates | **DONE** 2026-11-27 (results below; 664 s → 33 s in R, 0 differing matrix entries) |
 | 3 — Segmentation geometry | **DONE** 2026-11-27 (results below; polygons identical to official, matches spatialdata-io exactly) |
-| 4 — Data-type coverage | Not started |
+| 4 — Data-type coverage | **Code DONE** 2026-11-30 (support matrix measured; 11 mm stress test fixed: needless count-matrix copies removed). Open decisions: 55 µm policy, Xenium/LoupeR test file |
 | 5 — Reproduction package and validation numbers | Not started |
 | 6 — Release | Not started |
 | 7 — Manuscript and response letter | Not started |
@@ -289,6 +289,78 @@ public Xenium dataset (`LoadXenium` → `LoupeR`) and report what we recover.
 
 **Output:** a support matrix in both READMEs and as Supplementary Table S1; the title becomes
 "…Visium HD .cloupe Files" unless 55 µm is validated.
+
+**Phase 4 results (2026-11-30):**
+
+Ten public `.cloupe` files from 10x's CDN (dataset pages rate-limited automated access, so file
+names were found by probing the CDN). They live under
+`Visium/Loupe2R_paper_validation/phase4/<sample>/`, with official outputs in `official/` and
+SHA256s in `phase4/SHA256SUMS.txt`. Tools: `paper/survey_cloupe.py` (what's inside, what the
+guard says) and `paper/concordance_check.py` (full-matrix, positions, array, spot size, UMAP,
+clusterings vs official; type-aware; sums in int64).
+
+**Support matrix (draft for README + Supplementary Table S1):**
+
+| Data | Public sample | SR | Result |
+|---|---|---|---|
+| HD binned 8 µm, H&E | Human Colorectal Cancer FFPE | 4.0.1 | **Validated**: everything exact |
+| HD cell segmentation, H&E | Human Kidney FFPE | 4.0.1 | **Validated**: exact, incl. polygons |
+| HD **3′** binned + cell seg | Mouse Ovary | 4.1.0 | **Validated**: exact, 10/10 clusterings |
+| HD binned, **16-bit IF**, 3 channels | Human Breast Cancer FFPE | **3.1.2** | **Validated**: exact over 663,857 bins (0 of 12.0 billion entries differ); composite image r ≥ 0.998 per plane vs official hires |
+| HD cell seg, **11 mm**, 1.3 M cells | Human Colon Cancer FF (Reviewer 1's file) | 4.1.0 | **Reads** (Python 1.5 min / 13.8 GB; R 4–5 min / 21.1 GB with polygons); stress test below; no official outputs downloaded |
+| HD binned, colourised IF jpg | in-house PL4 (mouse) | 4.1.0 | Validated earlier (exact) |
+| Standard Visium v1 | Adult Mouse Brain | 1.1.0 | **Refused** (format version + layout); exact except array_row/col |
+| Standard Visium v1 FFPE, 8-bit IF | Mouse Brain FFPE IF | 1.3.0 | **Refused**; same; IF composite r ≈ 0.98 |
+| CytAssist 55 µm | Human Breast Cancer FFPE | 2.0.0 | **Refused**; same |
+| CytAssist 55 µm gene + **protein**, 16-bit IF | Human Breast Cancer FFPE | 2.1.0 | **Refused**; same, incl. 35 antibody features and 20/20 clusterings |
+| `spaceranger aggr` | — | — | Not applicable to HD (10x docs: aggr does not support Visium HD); multi-library files refused |
+| Xenium | — | — | Xenium Onboard Analysis writes no `.cloupe` (Xenium Explorer; Loupe only via LoupeR conversion). LoupeR-made file: pending (needs you) |
+
+**Bugs found and fixed by this survey (all would have been silent):**
+- **Native IF (multi-page TIFF) images were cut to channel 1.** They are stored as one tile set
+  per channel (`SpatialImages` Type "fluorescent" + `SpatialImageSettings` colour/name, joined by
+  UUID). New `image_channels()` / `stitch_image()` make the colour composite Loupe shows; Space
+  Ranger's hires is the same composite (8-bit: r ≈ 0.98; 16-bit: r ≥ 0.998).
+- **16-bit IF tiles (`I;16`) were clipped at 255** by the RGB conversion. They are now stitched at
+  full depth; the display maps each channel linearly 0 → its max, Space Ranger's rule (measured:
+  255-point within ~5% of each channel's max). SpatialData keeps raw uint16 channels.
+- **Feature types were hard-coded "Gene Expression".** They now come from the matrix's own
+  `FeatureTypeOffsets` table (JSON labels + offsets). Its "…Sum" categories define the synthetic
+  rows, which caught a **new synthetic kind, `normalized_sum_TRUE/FALSE`**, that the name-prefix
+  rule missed and would have kept as two fake features.
+- **Duplicate projection names** (two `antibody_capture_2-d`) collapsed into one; both are now kept.
+- **55 µm files read with `version_check=False` got wrong array indices** (pixel rounding by the
+  spot diameter). They are now left unset, and a new layout check refuses 55 µm and multi-library
+  files by default (`UnsupportedLayoutError`; `layout_check=False` to override). This protects
+  against future 55 µm files with HD-like format versions.
+
+**Stress test: Reviewer 1's 11 mm file (773 M nonzeros, 1.3 M cells, 9.5 GB).** M1 Pro, 32 GB.
+
+The first run failed in both front ends:
+- **Python:** 46 min, against an up-front estimate of 40 s–2.6 min.
+- **R:** failed after 96 min inside `CreateSeuratObject()`.
+
+The machine was swapping. Copies of the count matrix were alive at several points, all fixed:
+
+| Copy | Where | Fix |
+|---|---|---|
+| Whole-matrix read and convert: uint64 indices, float64 values, int32 copy, CSR→CSC copy (~26 bytes/nonzero, ~14 GB) | `cloupe_extract` | New `_matrix.read_counts_csc()`: two streaming passes straight into the int32 CSC result (8 bytes/nonzero). Blocks turned out to be BGZF with a member-offset index, so members decompress in parallel. CRC: 10 s, 2.8 GB process peak, arrays identical to the old path |
+| `json.loads` of the cell GeoJSON (~6 KB of Python objects per cell, ~8 GB projected) | `cloupe_extract` | Regex + one `np.fromstring` over Space Ranger's regular GeoJSON, bit-identical to `json.loads` on Kidney and Ovary; `json.loads` is kept as the fallback for anything irregular |
+| `X.sum(axis=1)` upcasting all int32 counts to an int64 copy (6 GB transient) | `loupe2py` | Row sums one block at a time |
+| Seurat: `CreateSeuratObject()`'s `CalcN()` builds `counts > 0`, a logical copy (where the R run died); its `LayerData<-` subsets the new layer by identity indices, a full copy; `PercentageFeatureSet()` reads through `LayerData()`, another full copy (9.3 GB each) | `Loupe2R` | nCount/nFeature/percent.mt computed directly on the matrix (identical to Seurat's); object created around an empty matrix and the counts placed in the layer, `identical()` to the plain call |
+
+After the fixes, Python takes **1.5 min with a 13.8 GB peak footprint** and R takes **4–5 min with a 21.1 GB peak footprint**, all 1.3 M polygons included.
+- **R's remaining peak:** mostly Seurat validating the 1.3 M-polygon segmentation (`new("VisiumV2")` and `[[<-` each run
+  `validObject()`, ~6 KB per cell transient), with the 9.3 GB dgCMatrix resident. It is left as is, since skipping
+  validation is the wrong trade, and counted in the estimate (`extra_bytes_per_cell = 6000`: 25 GB estimated).
+- **Variance:** the matrix read takes 32–58 s alone, depending on what else holds memory; a
+  `minimap2` job was taking 3–6 GB during the runs.
+- **Estimates:** the up-front estimate gives time and memory (40 s–2.6 min, ~17 GB), with a
+  warning above 75% of RAM. `read_cloupe()` alone peaks at 8.3 GB.
+- **Re-check:** all nine validation files were re-run through `paper/concordance_check.py` after
+  the change, and every metric is still exact.
+- **Concordance script fix:** given a whole HD `outs/` tree, it now picks the official files by
+  layout; it had matched the cell matrix against the 8 µm file.
 
 ## Phase 5 — Reproduction package and validation numbers (R2 #2, #3, Tables, Figures)
 

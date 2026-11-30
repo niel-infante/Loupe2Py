@@ -42,6 +42,33 @@ def _derive_sample_name(cloupe_path):
     return re.sub(r"\.[^.]+$", "", base)
 
 
+def _row_sums(X, chunk=1 << 24):
+    """Per-row sums of a CSR matrix: int64 for integer data, else float64.
+
+    X.sum(axis=1) on int32 counts makes scipy upcast the whole data array
+    to an int64 copy first -- a transient 8 bytes per nonzero, 6 GB on the
+    11 mm Visium HD sample -- and so does np.add.reduceat(..., dtype=).
+    Here the cast happens one block of rows (~`chunk` entries) at a time.
+    """
+    dtype = np.int64 if np.issubdtype(X.dtype, np.integer) else np.float64
+    n = X.shape[0]
+    out = np.zeros(n, dtype=dtype)
+    indptr = X.indptr
+    r = 0
+    while r < n:
+        r_end = int(np.searchsorted(indptr, indptr[r] + chunk, side="right")) - 1
+        r_end = min(max(r_end, r + 1), n)
+        lo, hi = int(indptr[r]), int(indptr[r_end])
+        nonempty = np.flatnonzero(np.diff(indptr[r:r_end + 1]))
+        if len(nonempty):
+            # Segment j runs from row nonempty[j]'s start to the next
+            # nonempty row's start: exactly that row's entries.
+            seg = X.data[lo:hi].astype(dtype)
+            out[r + nonempty] = np.add.reduceat(seg, indptr[r:r_end][nonempty] - lo)
+        r = r_end
+    return out
+
+
 def _categorical(labels):
     """cloupe_extract Labels -> pandas Categorical: exact label strings,
     categories in the file's own order, code -1 -> NaN."""
@@ -56,13 +83,14 @@ def anndata_from_cloupe_data(data, library_id):
     """
     # ---- Count matrix: CSC features x barcodes; .T is CSR barcodes x features ----
     X = data.counts.T.tocsr()
+    # Gene names made unique the way var_names_make_unique() does, but
+    # before the object exists, so AnnData doesn't warn about duplicates.
     var = pd.DataFrame(
         {"gene_ids": data.feature_ids, "feature_types": data.feature_types},
-        index=pd.Index([str(n) for n in data.feature_names], name=None),
+        index=ad.utils.make_index_unique(pd.Index([str(n) for n in data.feature_names], name=None)),
     )
     obs = pd.DataFrame(index=pd.Index(data.barcodes, name=None))
     adata = ad.AnnData(X=X, obs=obs, var=var)
-    adata.var_names_make_unique()
     adata.layers["counts"] = adata.X.copy()
 
     # ---- Sample identity ----
@@ -72,8 +100,8 @@ def anndata_from_cloupe_data(data, library_id):
     # Column names deliberately match sc.pp.calculate_qc_metrics()'s own
     # output names, so results stay consistent if the user re-runs it.
     mt_mask = adata.var_names.str.startswith(_detect_mt_pattern(adata.var_names))
-    total_counts = np.asarray(adata.X.sum(axis=1)).ravel()
-    mt_counts = np.asarray(adata.X[:, mt_mask].sum(axis=1)).ravel()
+    total_counts = _row_sums(adata.X)
+    mt_counts = _row_sums(adata.X[:, mt_mask].tocsr())
     adata.obs["total_counts"] = total_counts
     adata.obs["n_genes_by_counts"] = adata.X.getnnz(axis=1)
     adata.obs["pct_counts_mt"] = np.divide(
@@ -100,10 +128,16 @@ def anndata_from_cloupe_data(data, library_id):
         # factors under both keys describe that same raster.
         images["hires"] = arr
         images["lowres"] = arr
+    metadata = {}
+    channels = data.format_info.get("image_channels") or []
+    if len(channels) > 1:
+        # Multichannel fluorescence: the stored image is the colour
+        # composite; record which channel got which colour.
+        metadata["image_channels"] = [dict(c) for c in channels]
     adata.uns["spatial"] = {library_id: {
         "images": images,
         "scalefactors": dict(data.scalefactors),
-        "metadata": {},
+        "metadata": metadata,
     }}
 
     # ---- Format versions / provenance / bin size -> uns ----
@@ -165,6 +199,7 @@ def cloupe_to_anndata(
     keep_files=False,
     version_check=True,
     px_per_bin=4.0,
+    layout_check=True,
 ):
     """Import a 10x Genomics .cloupe file into a squidpy-ready AnnData object.
 
@@ -209,6 +244,12 @@ def cloupe_to_anndata(
         sample. Pass None for full native resolution, no resize. Ignored
         when include_image=False. See cloupe_extract.extract_cloupe()'s own
         docstring for the full reasoning.
+    layout_check : bool
+        If True (default), raise cloupe_extract.UnsupportedLayoutError for
+        data layouts not handled correctly yet: several libraries in one
+        file (spaceranger aggr) and standard 55 um Visium spots (whose grid
+        indices array_row/array_col can't be recovered). False reads them
+        anyway, at your own risk; the error message says what is wrong.
 
     Returns
     -------
@@ -230,7 +271,8 @@ def cloupe_to_anndata(
 
     data = read_cloupe(
         cloupe_path, include_image=include_image, version_check=version_check,
-        px_per_bin=px_per_bin,
+        px_per_bin=px_per_bin, layout_check=layout_check,
+        extra_bytes_per_nonzero=8,  # the layers["counts"] copy
     )
     if outdir is None and keep_files:
         outdir = tempfile.mkdtemp(prefix="cloupe_")

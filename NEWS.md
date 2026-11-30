@@ -2,6 +2,21 @@
 
 Work for the JBT manuscript revision; see `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Large files (roadmap Phase 4 stress test)
+
+- **Reviewer 1's 11 mm Visium HD file reads with bounded memory.** It took 46 min (estimate: under 3 min) because `cloupe_extract`'s count-matrix read peaked at ~3× the matrix's own size and the laptop swapped. The matrix is now streamed straight into its final form, and cell outlines are parsed without a Python object per vertex; see `cloupe_extract`'s NEWS. `cloupe_to_anndata()` now imports it in 1.5 min with a 13.8 GB peak memory footprint (estimate: ~17 GB).
+- **QC totals no longer copy the matrix.** `total_counts` came from `X.sum(axis=1)`, which makes scipy upcast all int32 counts to an int64 copy first: a transient 6 GB on the 11 mm file. They are now summed one block of rows at a time, with identical values and dtype (int64).
+- **The up-front estimate now includes memory**, counting `cloupe_to_anndata()`'s own `layers['counts']` copy, and warns when it exceeds 75% of RAM.
+- No more spurious "Variable names are not unique" warning: duplicate gene names are made unique (same result as `var_names_make_unique()`) before the AnnData object is built.
+
+## Fixes and checks from testing more data types (roadmap Phase 4)
+
+- **Fluorescence images:** multichannel IF files were cut to their first channel, and 16-bit channels clipped. Both are fixed in `cloupe_extract`; see its NEWS.
+  - `cloupe_to_anndata()` stores the colour composite Space Ranger's own hires image shows (r ≥ 0.998 on a 16-bit HD sample), with the channel names and colours in `uns['spatial'][lib]['metadata']['image_channels']`.
+  - `cloupe_to_spatialdata()` gives a **multichannel image, one channel per stain at the file's own bit depth** (raw uint16 for 16-bit IF), rather than RGB.
+- **Feature types:** `var['feature_types']` now comes from the file, e.g. "Antibody Capture", instead of always "Gene Expression". A third kind of synthetic total row (`normalized_sum_*`) is no longer kept as fake features.
+- **New `layout_check` argument** (default `True`) on `cloupe_to_anndata()` and `cloupe_to_spatialdata()`. It refuses spaceranger-aggr (multi-library) files and standard 55 µm Visium files, which are not handled correctly yet (`cloupe_extract.UnsupportedLayoutError`); `False` overrides. Space Ranger 3.1.2 and Visium HD 3′ files are validated exact.
+
 ## New: `cloupe_to_spatialdata()`
 
 - **A SpatialData object that keeps the file's geometry** (JBT reviewer 2, comment 7). For cell-segmentation files it holds the exact cell polygons; for binned files, exact bin outlines. It also holds the full-resolution tissue image as a lazily read multiscale pyramid built from the `.cloupe`'s own tiles, plus the `AnnData` table annotating the shapes. Element names follow `spatialdata_io.visium_hd()`. On the public Kidney sample its polygons and counts are identical to that reader's output from Space Ranger's `outs/`: all 148,056 polygons exactly equal, 0 differing count entries. Kidney builds in ~6 s and CRC (516,880 bins) in ~13 s / 4.6 GB, since the image is not read until used. Optional dependencies: `pip install "loupe2py[spatialdata]"`.

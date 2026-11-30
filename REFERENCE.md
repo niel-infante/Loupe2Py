@@ -17,6 +17,7 @@ cloupe_to_anndata(
     keep_files=False,
     version_check=True,
     px_per_bin=4.0,
+    layout_check=True,
 )
 ```
 
@@ -35,13 +36,16 @@ It also stashes `bin_size_um`, `cloupe_format_info` and `cloupe_provenance` in `
 - `outdir`, `keep_files` — optionally also write the extracted data as files (see `extract_cloupe()`). `outdir` writes them there. `keep_files=True` with no `outdir` writes them to a new temporary directory and keeps it. Neither is needed to build the object.
 - `version_check` — if `True` (default), raise `cloupe_extract.UnvalidatedFormatVersionError` when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `False` proceeds anyway (a warning is printed instead); you're then responsible for independently verifying the result.
 - `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4.0` keeps the reconstructed image well clear of Pillow's own decompression-bomb guard even on large capture areas; full native-resolution reconstruction (the only previous behavior) can be several billion pixels and is a real crash risk. Pass `None` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image=False`.
+- `layout_check` — if `True` (default), raise `cloupe_extract.UnsupportedLayoutError` for layouts not handled correctly yet: several libraries in one file (spaceranger aggr), and standard 55 µm Visium spots, whose grid indices can't be recovered although everything else is exact. `False` reads them anyway.
+
+For multichannel fluorescence images, the stored image is the colour composite Space Ranger's own hires image shows, with channel names and colours in `uns['spatial'][lib]['metadata']['image_channels']`.
 
 Returns an `anndata.AnnData` object.
 
 ### `cloupe_to_spatialdata()`
 
 ```python
-cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, version_check=True)
+cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, version_check=True, layout_check=True)
 ```
 
 Imports one `.cloupe` file into a `spatialdata.SpatialData` object, keeping the geometry plain `AnnData` can't hold. Needs `pip install "loupe2py[spatialdata]"`. Element names follow `spatialdata_io.visium_hd()`:
@@ -54,7 +58,7 @@ Every element is in the `"global"` coordinate system (native full-resolution pix
 ### `read_cloupe()`
 
 ```python
-read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0, include_boundaries=False, verbose=True)
+read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0, include_boundaries=False, layout_check=True, verbose=True, extra_bytes_per_nonzero=0, extra_bytes_per_cell=0)
 ```
 
 Lower-level: reads a `.cloupe` file entirely in memory and returns a `cloupe_extract.CloupeData`. That is a plain dataclass of numpy/scipy/Python values:
@@ -67,7 +71,7 @@ Lower-level: reads a `.cloupe` file entirely in memory and returns a `cloupe_ext
 - `format_info`;
 - with `include_boundaries=True` on a cell-segmentation file, `cell_boundaries`: the exact cell polygons as ragged arrays (`barcode_index`, `offsets`, `x`, `y`).
 
-No `AnnData` object is built. This is what `cloupe_to_anndata()` uses, and what `Loupe2R::cloupe_to_seurat()` calls through `reticulate`. Call it directly to build a different object type. With `verbose`, it prints an up-front time estimate (from the matrix's nonzero count, the barcode count and the image tiles to decode) and per-step timings. Implemented in [`cloupe_extract`](cloupe_extract/) and re-exported here for convenience. Same `version_check` and `px_per_bin` behavior as above.
+No `AnnData` object is built. This is what `cloupe_to_anndata()` uses, and what `Loupe2R::cloupe_to_seurat()` calls through `reticulate`. Call it directly to build a different object type. With `verbose`, it prints an up-front time and memory estimate, from the matrix's nonzero count, the barcode count, the image tiles to decode and the number of segmented cells, and then per-step timings. A warning is printed (always, `verbose` or not) when the memory estimate exceeds 75% of the machine's RAM: past that point the machine swaps and the time estimate means nothing. `extra_bytes_per_nonzero` is for front ends: the bytes per nonzero count their own conversion adds at its peak, so the estimate covers the whole import (`cloupe_to_anndata()` passes 8 for its `layers['counts']` copy), and `extra_bytes_per_cell` the same per segmented cell (Loupe2R passes 6000 when it imports polygons). The count matrix is streamed from the file straight into its final form, so `read_cloupe()` itself needs about 8 bytes per nonzero plus ~1 GB. Implemented in [`cloupe_extract`](cloupe_extract/) and re-exported here for convenience. Same `version_check` and `px_per_bin` behavior as above.
 
 ### `extract_cloupe()`
 
@@ -114,4 +118,4 @@ Direct ports of the equivalent `Loupe2R` R helpers (`R/utils.R`) — same logic,
 
 ### `cloupe_extract.extract` — implementation detail of the dependency, not this package
 
-The functions `read_cloupe()` actually calls (`check_format_version()`, `stitch_tiles()`, `get_spatial_projection()`, `get_cellseg_projection()`, `parse_array_position()`, `read_clustering_labels()`, `read_celltrack_labels()`, `get_embeddings()`, `read_provenance()`, ...) live in `cloupe_extract`, not `loupe2py` — see [`cloupe_extract`'s own source](cloupe_extract/src/cloupe_extract/extract.py) for the full list and behavior. Listed here only as a pointer.
+The functions `read_cloupe()` actually calls (`check_format_version()`, `detect_layout()`, `image_channels()`, `stitch_image()`, `read_feature_types()`, `stitch_tiles()`, `get_spatial_projection()`, `get_cellseg_projection()`, `parse_array_position()`, `read_clustering_labels()`, `read_celltrack_labels()`, `get_embeddings()`, `read_provenance()`, ...) live in `cloupe_extract`, not `loupe2py` — see [`cloupe_extract`'s own source](cloupe_extract/src/cloupe_extract/extract.py) for the full list and behavior. Listed here only as a pointer.

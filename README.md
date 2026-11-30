@@ -53,6 +53,24 @@ Element names follow `spatialdata_io.visium_hd()`, the scverse reader for Space 
 
 The image is read from the `.cloupe` file on demand, so keep the file where it is while you use the image, or `sdata.write(...)` to make a self-contained copy.
 
+## Supported data
+
+Tested against public 10x Genomics samples, each compared with Space Ranger's own output for the same run (full count matrix, barcodes, positions, grid indices, spot/bin size, UMAP, clusterings). Details and numbers: [`improvements/paper-revision-roadmap.md`](improvements/paper-revision-roadmap.md), Phase 4.
+
+| Data | Status | Checked on (public sample, Space Ranger) |
+|---|---|---|
+| Visium HD, binned (2/8/16 µm), H&E | **Supported**: everything exact | Human Colorectal Cancer FFPE, 4.0.1 |
+| Visium HD, cell segmentation | **Supported**: everything exact, cell polygons vertex-identical | Human Kidney FFPE, 4.0.1 |
+| Visium HD 3′, binned and cell segmentation | **Supported**: everything exact | Mouse Ovary, 4.1.0 |
+| Visium HD with multichannel immunofluorescence (16-bit) | **Supported**: everything exact; the image is the colour composite Loupe Browser shows | Human Breast Cancer FFPE, 3.1.2 |
+| Large Visium HD (11 mm, 1.3 M cells, 773 M nonzero counts) | **Reads**: `cloupe_to_anndata()` 1.5 min, 14 GB peak memory; `cloupe_to_seurat()` 4–5 min, 21 GB, including all cell polygons (M1 Pro laptop, 32 GB RAM) | Human Colon Cancer Fresh Frozen, 4.1.0 |
+| Standard Visium, 55 µm spots (v1, CytAssist, gene + protein) | **Refused by default** (`UnsupportedLayoutError`). Standard barcodes don't encode the spot grid, so `array_row`/`array_col` can't be recovered; everything else matched exactly on all four samples. `layout_check=False` reads them with those two columns left at 0 | Adult Mouse Brain 1.1.0; Mouse Brain FFPE IF 1.3.0; CytAssist Human Breast Cancer FFPE 2.0.0, and with protein 2.1.0 |
+| `spaceranger aggr` (several libraries in one file) | **Refused** (`UnsupportedLayoutError`): only one image and spatial frame would be read. aggr doesn't support Visium HD | — |
+| Xenium | **Not applicable**: Xenium Onboard Analysis writes no `.cloupe` file | — |
+| Single-cell (Cell Ranger) `.cloupe` | Not tested | — |
+
+Files with internal format versions outside the tested set are refused before anything is read (`UnvalidatedFormatVersionError`; see [Limitations](#limitations--risks)).
+
 ## What this does and does not do
 
 - Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings (`obsm['X_<name>']`), Space Ranger clusterings (`obs['sr_<name>']`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included.
@@ -113,7 +131,7 @@ Also indebted to the [scverse](https://scverse.org/) ecosystem ([AnnData](https:
 
 Identical results to Loupe2R's own validation on the same sample, as expected — same extraction logic underneath. Also smoke-tested against real squidpy functions (`squidpy.gr.spatial_neighbors()`, `squidpy.pl.spatial_scatter()`), not just hand-written assertions.
 
-The `array_row`/`array_col` result relies on the same fix validated in Loupe2R: Visium HD barcodes encode their exact grid position directly (e.g. `s_008um_00269_00526-1` → row 269, column 526), and `cloupe_extract.extract.parse_array_position()` parses that directly rather than approximating it from pixel coordinates (which was found to disagree with the official grid by hundreds of bins due to a pixel-origin mismatch between the stitched tissue image and SpaceRanger's own coordinate frame). Non-HD barcodes fall back to the pixel-based approximation.
+The `array_row`/`array_col` result relies on the same fix validated in Loupe2R: Visium HD barcodes encode their exact grid position directly (e.g. `s_008um_00269_00526-1` → row 269, column 526), and `cloupe_extract.extract.parse_array_position()` parses that directly rather than approximating it from pixel coordinates (which was found to disagree with the official grid by hundreds of bins due to a pixel-origin mismatch between the stitched tissue image and SpaceRanger's own coordinate frame). Standard 55 µm Visium barcodes carry no grid position, which is why those files are refused by default (see [Supported data](#supported-data)).
 
 Reproduce this validation yourself (see `tests/test_integration_visium_hd.py`) by setting `LOUPE2PY_TEST_DIR` to a SpaceRanger Visium HD `outs/` directory containing `cloupe_008um.cloupe` and `binned_outputs/square_008um/`, and running `pytest` with the `test` extras installed.
 

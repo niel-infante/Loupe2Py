@@ -2,6 +2,35 @@
 
 Work for the JBT manuscript revision; see `../improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Large files: memory bounded by the result (roadmap Phase 4 stress test)
+
+- **The count matrix is streamed into its final form.** Reviewer 1's 11 mm Visium HD file (773 M nonzero counts, 1.3 M cells) took 46 min to read on a 32 GB laptop, against an estimate of under 3 min. Reading the matrix whole and then converting it peaked at ~26 bytes per nonzero: uint64 indices, float64 values, an int32 copy and a CSR → CSC copy, ~14 GB in total, and the machine swapped. New `_matrix.read_counts_csc()` makes two passes over the compressed blocks straight into the int32 CSC result: one to count each barcode's nonzeros, one to check, transpose and place each chunk. Peak memory is about the result itself, 8 bytes per nonzero. On CRC (217 M nonzeros) the matrix reads in 10 s at a 2.8 GB process peak, with arrays identical to the old path. All nine validation files are still exact against Space Ranger. `read_cloupe()` now reads the 11 mm file in 49 s at an 8.3 GB peak; the matrix step alone ranged from 32 to 58 s across runs, depending on what else was holding memory.
+- **Format finding: compressed array blocks are BGZF with a member index.** Each block is a run of 64 KiB gzip members with an uncompressed `Index` of member offsets. Members are now decompressed in parallel threads, and every member's size is checked. An index of unexpected shape falls back to sequential decoding. See `CLAUDE.md`, "Count-matrix blocks".
+- **Cell outlines are parsed without a Python object per vertex.** `json.loads` of the cell-segmentation GeoJSON cost ~6 KB per cell (0.9 GB on Kidney, ~8 GB projected for 1.3 M cells). Space Ranger's GeoJSON is completely regular, so a regex now finds each ring and one `np.fromstring` call parses all coordinates. The result is bit-identical to `json.loads` on Kidney and Mouse Ovary, Kidney's parse drops from 2.8 s to 1.0 s, and transient memory from 0.84 to 0.17 GB. Anything irregular (holes, MultiPolygons, 3-D vertices, other key layouts) still goes through `json.loads`.
+- **The up-front estimate now includes memory**, and a warning is printed (even with `verbose=False`) when it exceeds 75% of the machine's RAM, the point where the time estimate stops meaning anything. New `read_cloupe(extra_bytes_per_nonzero=, extra_bytes_per_cell=)` lets the front ends include their own copy of the counts and of the cell polygons.
+- Explicit zeros in the matrix are dropped, so nonzeros per barcode = features detected. Space Ranger writes none; none were found in any file checked.
+
+## Bug fixes found by testing more data types (roadmap Phase 4)
+
+All of these were silent: no error, wrong output.
+
+- **Multichannel fluorescence (IF) images were cut down to their first channel.** A multi-page IF TIFF is stored as one tile set per channel; `SpatialImages` marks them "fluorescent", and `SpatialImageSettings` holds Loupe's display colour and channel name. Only `SpatialImageTiles[0]` was read. New `image_channels()` joins the three sections. New `stitch_image()` returns the additive colour composite Loupe Browser shows, which is also what Space Ranger's own `tissue_hires_image.png` is: per plane r ≈ 0.98 (8-bit, Visium_FFPE_Mouse_Brain_IF) and r ≥ 0.998 (16-bit, Visium_HD_Human_Breast_Cancer_FFPE). `read_cloupe()` uses it, and `format_info["image_channels"]` lists names and colours.
+- **16-bit fluorescence tiles were clipped at 255.** `stitch_tiles()` now stitches `I;16` tiles at full depth into a float (mode "F") canvas. `stitch_image()` maps each channel linearly from 0 to its maximum, Space Ranger's own rule (measured: 255-point within ~5% of each channel's maximum). `TileReader.read_tile()` returns 16-bit tiles as uint16, and the new `TileReader.dtype` reports which kind a reader returns.
+- **Feature types were always "Gene Expression".** They now come from the matrix's own `FeatureTypeOffsets` table (`read_feature_types()`), so antibody-capture features are labelled "Antibody Capture". The table's "…Sum" categories define the synthetic total rows, which caught a third kind, **`normalized_sum_TRUE`/`normalized_sum_FALSE`** (Space Ranger 2.1.0 antibody files). The name-prefix rule missed these and kept them as two fake features. The prefix rule remains as a fallback.
+- **Two projections with the same name collapsed into one** (antibody files carry two `antibody_capture_2-d`). The second is now kept as `antibody_capture_2-d_2`.
+
+## New: layout check
+
+- **`detect_layout()`** classifies a file: `visium_hd_bins`, `visium_hd_cells`, `visium_spots` (standard 55 µm Visium), `multi_library` (spaceranger aggr), `non_spatial`, or `unknown`. `read_cloupe()` records it as `format_info["layout"]`. By default it refuses the two layouts not yet handled correctly, raising **`UnsupportedLayoutError`**; `layout_check=False` overrides.
+  - **Multi-library (aggr):** only one image and one spatial frame are read.
+  - **55 µm spots:** standard Visium barcodes don't encode their grid position. On three public samples (Space Ranger 1.1.0–2.1.0) everything else matched Space Ranger exactly: matrix, positions, spot size, UMAP, clusterings.
+
+  Read with `layout_check=False`, 55 µm `array_row`/`array_col` are left at 0. Previously they were mis-rounded by the spot diameter.
+
+## Validation
+
+- **Space Ranger 3.1.2** (HD, 16-bit IF) and **Visium HD 3′** (binned and cell segmentation, Space Ranger 4.1.0): every check exact against official outputs. Full matrices (0 differing entries; 12.0 billion compared for the IF sample), positions, array indices, spot size, UMAP and its omissions, 10/10 clusterings. See the roadmap's Phase 4 support matrix.
+
 ## New features: cell polygons and lazy tiles
 
 - **`read_cloupe(..., include_boundaries=True)` returns the cell-segmentation polygons** as `CloupeData.cell_boundaries`, a new `CellBoundaries`: ragged arrays `barcode_index`, `offsets`, `x`, `y`, one closed exterior ring per cell. They come from the same single GeoJSON parse that gives the centroids. On the public Kidney sample all 148,056 polygons are vertex-for-vertex identical to Space Ranger's own `cell_segmentations.geojson`. `extract_cloupe()` writes them as `cell_boundaries.csv.gz` (barcode, x, y; one row per vertex). Requested by a JBT reviewer (comment 7).

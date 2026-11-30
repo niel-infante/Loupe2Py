@@ -7,10 +7,14 @@ It has no knowledge of AnnData or Seurat itself.
 
 from .extract import (
     TileReader,
+    UnsupportedLayoutError,
     UnvalidatedFormatVersionError,
+    detect_layout,
     estimate_image_memory,
     extract_cloupe,
+    image_channels,
     read_cloupe,
+    stitch_image,
     stitch_tiles,
     write_cloupe_data,
 )
@@ -21,7 +25,11 @@ __all__ = [
     "CloupeData",
     "Labels",
     "TileReader",
+    "UnsupportedLayoutError",
     "UnvalidatedFormatVersionError",
+    "detect_layout",
+    "image_channels",
+    "stitch_image",
     "estimate_image_memory",
     "extract_cloupe",
     "read_cloupe",

@@ -27,8 +27,9 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from cloupe_extract import TileReader, read_cloupe
+from cloupe_extract import TileReader, image_channels, read_cloupe
 from cloupe_extract._vendor.cloupe import Cloupe
+from cloupe_extract.extract import is_multichannel_fluorescence
 
 from .anndata_io import _derive_sample_name, anndata_from_cloupe_data
 
@@ -53,48 +54,78 @@ def _require_spatialdata():
 # Lazy multiscale image from the .cloupe tile pyramid
 # ---------------------------------------------------------------------------
 
-def _load_tile_chw(tile_reader, level, col, row, height, width):
+def _load_tile_chw(tile_reader, level, col, row, height, width, gray=False, dtype=np.uint8):
     """One dask chunk: tile (col, row) of `level` as uint8 (3, height,
-    width). Missing tiles (none observed, but the pyramid format allows
-    gaps) are black, as in stitch_tiles()."""
-    out = np.zeros((3, height, width), dtype=np.uint8)
+    width), or (1, height, width) with gray=True: a fluorescence channel,
+    stored either as 8-bit grayscale-in-RGB tiles or as 16-bit grayscale
+    tiles (kept at full depth, dtype uint16). Missing tiles (none observed,
+    but the pyramid format allows gaps) are black, as in stitch_tiles()."""
+    n = 1 if gray else 3
+    out = np.zeros((n, height, width), dtype=dtype)
     tile = tile_reader.read_tile(level, col, row)
     if tile is not None:
+        if tile.ndim == 2:
+            tile = tile[..., None]
         h, w = min(height, tile.shape[0]), min(width, tile.shape[1])
-        out[:, :h, :w] = tile[:h, :w].transpose(2, 0, 1)
+        out[:, :h, :w] = tile[:h, :w, :n].transpose(2, 0, 1)
     return out
 
 
-def lazy_tile_level(tile_reader, level):
-    """A dask array (c=3, y, x) over one pyramid level, one chunk per tile,
-    each chunk read from the .cloupe file only when computed."""
+def lazy_tile_level(tile_reader, level, gray=False):
+    """A dask array (c=3, y, x) -- or (c=1, y, x) with gray=True -- over
+    one pyramid level, one chunk per tile, each chunk read from the
+    .cloupe file only when computed."""
     import dask.array as da
     from dask.highlevelgraph import HighLevelGraph
 
     w, h = tile_reader.level_size(level)
     t = tile_reader.tile_size
+    dtype = tile_reader.dtype if gray else np.dtype(np.uint8)
     ncol, nrow = tile_reader.level_grid(level)
     row_h = tuple(min(t, h - r * t) for r in range(nrow))
     col_w = tuple(min(t, w - c * t) for c in range(ncol))
-    name = f"cloupe-tiles-{os.path.basename(tile_reader.cloupe_path)}-L{level}-{id(tile_reader):x}"
+    name = (f"cloupe-tiles-{os.path.basename(tile_reader.cloupe_path)}-L{level}"
+            f"{'-gray' if gray else ''}-{id(tile_reader):x}")
     dsk = {
-        (name, 0, r, c): (_load_tile_chw, tile_reader, level, c, r, row_h[r], col_w[c])
+        (name, 0, r, c): (_load_tile_chw, tile_reader, level, c, r, row_h[r], col_w[c], gray, dtype)
         for r in range(nrow) for c in range(ncol)
     }
     graph = HighLevelGraph.from_collections(name, dsk, dependencies=())
-    return da.Array(graph, name, chunks=((3,), row_h, col_w), dtype=np.uint8)
+    return da.Array(graph, name, chunks=((1 if gray else 3,), row_h, col_w), dtype=dtype)
 
 
-def lazy_multiscale_image(tile_reader):
+def _unique_names(names):
+    seen, out = {}, []
+    for n in names:
+        seen[n] = seen.get(n, 0) + 1
+        out.append(n if seen[n] == 1 else f"{n}_{seen[n]}")
+    return out
+
+
+def lazy_multiscale_image(tile_reader, channel_readers=None, channel_names=None):
     """SpatialData multiscale image (DataTree, scale0 = native) built from
     the pyramid's own levels -- not resampled from native, so rendering a
-    coarse level reads only that level's few tiles."""
+    coarse level reads only that level's few tiles.
+
+    For a multichannel fluorescence image pass channel_readers (one
+    TileReader per channel tile set) and channel_names: the result then has
+    one image channel per stain (c = channel names) instead of RGB, at the
+    file's own bit depth (uint16 for 16-bit channels -- the raw intensities,
+    not the scaled display composite)."""
     from spatialdata.models import Image2DModel
     from spatialdata.transformations import Identity, set_transformation
     from xarray import DataArray, Dataset, DataTree
 
+    import dask.array as da
+
     levels = sorted(tile_reader.levels, reverse=True)  # native first
-    arrays = [lazy_tile_level(tile_reader, lvl) for lvl in levels]
+    if channel_readers:
+        c_coords = _unique_names(channel_names)
+        arrays = [da.concatenate([lazy_tile_level(r, lvl, gray=True) for r in channel_readers], axis=0)
+                  for lvl in levels]
+    else:
+        c_coords = ["r", "g", "b"]
+        arrays = [lazy_tile_level(tile_reader, lvl) for lvl in levels]
     h0, w0 = arrays[0].shape[1:]
     scales = {}
     for i, arr in enumerate(arrays):
@@ -108,7 +139,7 @@ def lazy_multiscale_image(tile_reader):
         # the level concerned; coordinates use the same ratio so queries and
         # transforms agree.
         coords = {
-            "c": ["r", "g", "b"],
+            "c": c_coords,
             "y": (np.arange(h) + 0.5) * (h0 / h),
             "x": (np.arange(w) + 0.5) * (w0 / w),
         }
@@ -232,7 +263,8 @@ def bin_square_shapes(data, barcodes, max_residual_px=0.5):
 # Entry point
 # ---------------------------------------------------------------------------
 
-def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, version_check=True):
+def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, version_check=True,
+                          layout_check=True):
     """Import a 10x Genomics .cloupe file into a SpatialData object.
 
     Unlike cloupe_to_anndata(), keeps the geometry the file holds: the exact
@@ -251,14 +283,16 @@ def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, vers
         .cloupe filename without its extension.
     include_image : bool
         Add the tissue image (lazily read multiscale pyramid).
-    version_check : bool
+    version_check, layout_check : bool
         As for cloupe_to_anndata().
 
     Returns
     -------
     spatialdata.SpatialData, with element names following
     spatialdata_io.visium_hd():
-      images["<lib>_full_image"]          multiscale, scale0 = native resolution
+      images["<lib>_full_image"]          multiscale, scale0 = native resolution;
+                                          RGB, or for multichannel fluorescence one
+                                          channel per stain (named as in the file)
       cell-segmentation files:
         shapes["<lib>_cell_segmentations"]  the cell polygons
         tables["cell_segmentations"]        instance_key "cell_id"
@@ -283,7 +317,8 @@ def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, vers
     lib = library_id or _derive_sample_name(cloupe_path)
 
     data = read_cloupe(cloupe_path, include_image=False, version_check=version_check,
-                       include_boundaries=True)
+                       include_boundaries=True, layout_check=layout_check,
+                       extra_bytes_per_nonzero=8)  # the table's layers["counts"] copy
     print("Building SpatialData object...")
 
     # Element and key names follow spatialdata_io.visium_hd() (the scverse
@@ -337,7 +372,15 @@ def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, vers
         if tile_reader is None:
             warnings.warn("No tissue image found in this .cloupe file")
         else:
-            images[f"{lib}_full_image"] = lazy_multiscale_image(tile_reader)
+            channels = image_channels(cl)
+            if is_multichannel_fluorescence(channels):
+                readers = [TileReader.from_cloupe(cl, cloupe_path, tile_set=c["tile_set"])
+                           for c in channels]
+                images[f"{lib}_full_image"] = lazy_multiscale_image(
+                    tile_reader, channel_readers=readers,
+                    channel_names=[c["name"] for c in channels])
+            else:
+                images[f"{lib}_full_image"] = lazy_multiscale_image(tile_reader)
 
     sdata = SpatialData(images=images, shapes=shapes, tables={table_name: table})
     print(f"Done!  {table.n_obs} observations  |  shapes: {list(shapes)}  |  "

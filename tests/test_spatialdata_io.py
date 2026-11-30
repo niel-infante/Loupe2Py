@@ -172,6 +172,7 @@ def test_cloupe_to_spatialdata_assembles_cells_table_and_image(tmp_path, monkeyp
     monkeypatch.setattr(sio, "read_cloupe", lambda *a, **k: data)
     monkeypatch.setattr(sio, "Cloupe", lambda *a, **k: None)
     monkeypatch.setattr(sio.TileReader, "from_cloupe", classmethod(lambda cls, *a, **k: reader))
+    monkeypatch.setattr(sio, "image_channels", lambda cl: [])   # brightfield
 
     sd = sio.cloupe_to_spatialdata(str(fake))
     assert set(sd.shapes) == {"sample_cell_segmentations"}
@@ -185,3 +186,19 @@ def test_cloupe_to_spatialdata_assembles_cells_table_and_image(tmp_path, monkeyp
     assert renamed["Pathologist__v2"] == "Pathologist, v2"
     assert t.obs["Pathologist__v2"].iloc[0] == "Tumor, invasive"
     assert "sr_Gene_Expression_K-means__K_2_" in t.obs
+
+
+
+def test_multichannel_fluorescence_image_has_one_channel_per_stain(tmp_path):
+    # Two fluorescence channels, each stored as grayscale-in-RGB tiles of
+    # its own tile set (as real .cloupe IF files do).
+    def gray_native(v):
+        return Image.fromarray(np.full((30, 40, 3), v, dtype=np.uint8))
+    (tmp_path / "a").mkdir(); (tmp_path / "b").mkdir()
+    r1 = _tile_file(tmp_path / "a", gray_native(40), n_levels=1)
+    r2 = _tile_file(tmp_path / "b", gray_native(200), n_levels=1)
+    tree = sio.lazy_multiscale_image(r1, channel_readers=[r1, r2], channel_names=["DAPI", "DAPI"])
+    img = tree["scale0"]["image"]
+    assert list(img.coords["c"].values) == ["DAPI", "DAPI_2"]       # names kept unique
+    v = img.values
+    assert v.shape == (2, 30, 40) and (v[0] == 40).all() and (v[1] == 200).all()

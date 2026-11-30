@@ -127,3 +127,32 @@ def test_no_spatial_means_no_obsm_spatial():
     a = anndata_from_cloupe_data(_synthetic(image=False, has_spatial=False), "lib1")
     assert "spatial" not in a.obsm
     assert a.uns["spatial"]["lib1"]["images"] == {}
+
+
+def test_row_sums_match_scipy_including_empty_rows():
+    import scipy.sparse
+    from loupe2py.anndata_io import _row_sums
+    rng = np.random.default_rng(0)
+    dense = rng.integers(0, 9, size=(30, 12)) * (rng.random((30, 12)) < 0.3)
+    dense[[0, 5, 6, 29]] = 0                       # empty rows, incl. first and last
+    for dt in (np.int32, np.float32):
+        X = scipy.sparse.csr_matrix(dense.astype(dt))
+        for chunk in (1, 5, 1 << 24):  # rows split across many blocks, and one block
+            got = _row_sums(X, chunk=chunk)
+            assert got.dtype == (np.int64 if dt == np.int32 else np.float64)
+            assert np.array_equal(got, dense.sum(axis=1))
+    assert _row_sums(scipy.sparse.csr_matrix((3, 4), dtype=np.int32)).tolist() == [0, 0, 0]
+
+
+def test_duplicate_gene_names_made_unique_without_a_warning():
+    import dataclasses, warnings
+    import anndata as ad
+    d = dataclasses.replace(_synthetic(), feature_names=["Gene1", "Gene1", "MT-CO1"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        a = anndata_from_cloupe_data(d, "L")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ref = ad.AnnData(X=d.counts.T.tocsr(), var=pd.DataFrame(index=["Gene1", "Gene1", "MT-CO1"]))
+        ref.var_names_make_unique()
+    assert list(a.var_names) == list(ref.var_names) == ["Gene1", "Gene1-1", "MT-CO1"]

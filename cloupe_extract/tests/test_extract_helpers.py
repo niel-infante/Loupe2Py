@@ -28,6 +28,7 @@ from cloupe_extract.extract import (
     parse_array_position,
     read_cloupe,
     read_clusterings,
+    read_feature_types,
     read_provenance,
     stitch_tiles,
     target_image_size,
@@ -1092,11 +1093,57 @@ HOSTILE_LABELS = ["01", "Tumor, invasive", 'He said "hi"', "multi\nline",
                   "Ünïcødé ✓", "NA", "TRUE", "1e5", ""]
 
 
-def _make_fake_full_cloupe(values=None):
+_BGZF_EOF = bytes.fromhex("1f8b08040000000000ff0600424302001b0003000000000000000000")
+
+
+def _write_csr_blocks(path, dense, member_elems=None):
+    """Write `dense` as a .cloupe matrix's three CSR array blocks (uint64
+    indices and pointers, float64 values) and return their index-block
+    entries. Each block is followed by bytes that look like the start of
+    another gzip member: a reader must stop at the block's End.
+
+    member_elems=None: each block is two gzip members plus zero padding,
+    with no member index. Otherwise the layout real files have: BGZF-style
+    members of member_elems values each, BGZF's end-of-file member and zero
+    padding, and an uncompressed uint64 Index [bytes per member, member
+    offsets..., last offset repeated] (values and indices only; pointers
+    stay uncompressed, as in real files)."""
+    import gzip
+    csr = scipy.sparse.csr_matrix(dense)
+    arrays = {"CSRValues": csr.data.astype("<f8"), "CSRIndices": csr.indices.astype("<u8"),
+              "CSRPointers": csr.indptr.astype("<u8")}
+    buf, infos = bytearray(b"\0" * 5), {}
+    for key, arr in arrays.items():
+        raw = arr.tobytes()
+        index = None
+        if member_elems is None:
+            half = (arr.size // 2) * arr.itemsize
+            payload = gzip.compress(raw[:half]) + gzip.compress(raw[half:]) + b"\0" * 4
+        elif key == "CSRPointers":
+            payload = raw
+        else:
+            mb = member_elems * arr.itemsize
+            members = [gzip.compress(raw[i:i + mb]) for i in range(0, len(raw), mb)]
+            offs = np.cumsum([0] + [len(m) for m in members[:-1]])
+            payload = b"".join(members) + _BGZF_EOF + b"\0" * 3
+            index = np.concatenate([[mb], offs, offs[-1:]]).astype("<u8")
+        infos[key] = {"Start": len(buf), "End": len(buf) + len(payload), "ArraySize": int(arr.size)}
+        buf += payload + gzip.compress(b"not part of this block")
+        if index is not None:
+            infos[key]["Index"] = {"Start": len(buf), "End": len(buf) + index.nbytes,
+                                   "ArraySize": int(index.size), "CompressionType": 0}
+            buf += index.tobytes()
+    path.write_bytes(bytes(buf))
+    return infos
+
+
+def _make_fake_full_cloupe(tmp_path, values=None):
     """Factory for a complete fake .cloupe: 3 HD barcodes, 3 real genes + 2
     synthetic total rows, a Spatial and a UMAP projection (barcode 2
     excluded from secondary analysis), one clustering and two user cell
-    tracks."""
+    tracks. The count matrix is real gzip CSR blocks in a file under
+    tmp_path (cl.cloupe_path), read by the same streaming code as a real
+    file."""
     barcodes = ["s_008um_00001_00002-1", "s_008um_00003_00004-1", "s_008um_00005_00006-1"]
     feature_ids = ["G1", "G2", "MT-CO1", "type_sum_Gene Expression", "genome_sum_GRCh38"]
     feature_names = ["Gene1", "Gene2", "MT-CO1", "type_sum_Gene Expression", "genome_sum_GRCh38"]
@@ -1120,6 +1167,8 @@ def _make_fake_full_cloupe(values=None):
     cl_assign, cl_meta = labels_block([1, 0, -1], ["Cluster 1", "Cluster 2", "Cluster 10"])
     t1_vals, t1_meta = labels_block([0, 1, 2], HOSTILE_LABELS[:3])
     t2_vals, t2_meta = labels_block([4, -1, 3], HOSTILE_LABELS)
+    matrix_file = tmp_path / "fake_matrix.bin"
+    csr_blocks = _write_csr_blocks(matrix_file, dense)
 
     def factory(path, load_csr=True):
         cl = _FakeCloupeBlocks(
@@ -1143,10 +1192,10 @@ def _make_fake_full_cloupe(values=None):
             blocks=blocks,
         )
         cl.header = {"version": "9.0.0"}
+        cl.cloupe_path = str(matrix_file)
         cl.matrices = [{
             "Barcodes": barcodes, "FeatureIds": feature_ids, "FeatureNames": feature_names,
-            "FeatureCount": len(feature_ids), "BarcodeCount": 3,
-            "CSR": scipy.sparse.csr_matrix(dense),
+            "FeatureCount": len(feature_ids), "BarcodeCount": 3, **csr_blocks,
         }]
         cl.next_index_block = {"CellTracks": [
             {"Name": "Pathologist, v2", "Metadata": t1_meta, "Values": t1_vals},
@@ -1158,8 +1207,8 @@ def _make_fake_full_cloupe(values=None):
 
 
 @pytest.fixture
-def fake_cloupe(monkeypatch):
-    monkeypatch.setattr(extract_module, "Cloupe", _make_fake_full_cloupe())
+def fake_cloupe(monkeypatch, tmp_path):
+    monkeypatch.setattr(extract_module, "Cloupe", _make_fake_full_cloupe(tmp_path))
     return "fake.cloupe"
 
 
@@ -1210,9 +1259,9 @@ def test_read_cloupe_records_provenance(fake_cloupe):
     assert d.format_info["warnings"] == []
 
 
-def test_read_cloupe_refuses_non_integer_counts(monkeypatch):
+def test_read_cloupe_refuses_non_integer_counts(monkeypatch, tmp_path):
     bad = np.array([[1.5, 0, 0], [0, 1, 0], [0, 0, 1], [1.5, 1, 1], [1.5, 1, 1]])
-    monkeypatch.setattr(extract_module, "Cloupe", _make_fake_full_cloupe(values=bad))
+    monkeypatch.setattr(extract_module, "Cloupe", _make_fake_full_cloupe(tmp_path, values=bad))
     with pytest.raises(ValueError, match="non-negative integers"):
         read_cloupe("fake.cloupe", include_image=False, verbose=False)
 
@@ -1424,3 +1473,380 @@ def test_tile_reader_is_picklable(tmp_path):
 def test_read_cloupe_binned_file_has_no_cell_boundaries(fake_cloupe):
     d = read_cloupe(fake_cloupe, include_image=False, include_boundaries=True, verbose=False)
     assert d.cell_boundaries is None
+
+
+# ---------------------------------------------------------------------------
+# Multichannel fluorescence (IF) images: one tile set per channel, joined to
+# SpatialImages / SpatialImageSettings by UUID; composited with each
+# channel's display colour (what Loupe Browser and Space Ranger's own
+# tissue_hires_image.png show). Up to 0.4.0 only channel 1 was returned.
+# ---------------------------------------------------------------------------
+
+from cloupe_extract import UnsupportedLayoutError, detect_layout, image_channels, stitch_image
+
+
+def _fake_if_cloupe(gray_values, colors, channel_order=None):
+    """Two- or three-channel IF fake: each channel one 8x6 tile of a
+    constant gray value (stored as RGB, as real files do)."""
+    blocks, offset = {}, [0]
+
+    def put(data):
+        start = offset[0]; offset[0] += len(data) + 3
+        blocks[(start, start + len(data))] = data
+        return {"Start": start, "End": start + len(data)}
+
+    tile_sets, images, settings = [], [], []
+    order = channel_order or list(range(len(gray_values)))
+    for i, (g, c) in enumerate(zip(gray_values, colors)):
+        buf = io.BytesIO(); Image.new("RGB", (8, 6), (g, g, g)).save(buf, format="PNG")
+        tile = put(buf.getvalue())
+        uuid = f"img-{i}"
+        tile_sets.append({"Name": "if.tif", "ParentUuid": uuid, "Dims": [8, 6], "TileSize": 8,
+                          "TileOverlap": 0, "Tiles": {"3/0_0.png": tile}})
+        images.append({"Uuid": uuid, "Channel": order[i], "Type": "fluorescent"})
+        settings.append({"ParentUuid": uuid,
+                         "Contents": put(json.dumps({"colorize": c, "name": f"Ch{order[i] + 1}"}).encode())})
+    return _FakeCloupeBlocks(index_block={"SpatialImageTiles": tile_sets, "SpatialImages": images,
+                                          "SpatialImageSettings": settings}, blocks=blocks)
+
+
+def test_image_channels_joins_sections_by_uuid_in_channel_order():
+    cl = _fake_if_cloupe([10, 20, 30], ["#00ff00", "#ff0000", "#0000ff"], channel_order=[1, 0, 2])
+    ch = image_channels(cl)
+    assert [c["index"] for c in ch] == [0, 1, 2]
+    assert [c["name"] for c in ch] == ["Ch1", "Ch2", "Ch3"]
+    assert [c["color"] for c in ch] == ["#ff0000", "#00ff00", "#0000ff"]
+    assert [c["tile_set"] for c in ch] == [1, 0, 2]
+    assert all(c["type"] == "fluorescent" for c in ch)
+
+
+def test_stitch_image_composites_channels_with_their_colours():
+    # green 100 + red 50 + blue 200 -> (50, 100, 200); overlapping colours add and clip
+    cl = _fake_if_cloupe([100, 50, 200], ["#00ff00", "#ff0000", "#0000ff"])
+    px = np.asarray(stitch_image(cl))
+    assert px.shape == (6, 8, 3) and px[0, 0].tolist() == [50, 100, 200]
+    cl2 = _fake_if_cloupe([200, 200], ["#ffff00", "#ff0000"])
+    assert np.asarray(stitch_image(cl2))[0, 0].tolist() == [255, 200, 0]
+
+
+def test_stitch_image_brightfield_is_plain_stitch():
+    cl = _FakeCloupeTiles(dims=(20, 10), tile_size=20, tiles={5: {(0, 0): _solid((20, 10), (9, 8, 7))}})
+    assert np.asarray(stitch_image(cl))[0, 0].tolist() == [9, 8, 7]
+
+
+def _layout_fake(barcodes, projections=("Spatial",), cellsegs=False):
+    cl = _FakeCloupeBlocks(index_block={"Projections": [{"Name": n} for n in projections],
+                                        **({"CellSegs": [{}]} if cellsegs else {})})
+    cl.matrices = [{"Barcodes": barcodes}]
+    return cl
+
+
+@pytest.mark.parametrize("barcodes,projections,cellsegs,expected", [
+    (["s_008um_00001_00002-1", "s_008um_00003_00004-1"], ("UMAP", "Spatial"), False, "visium_hd_bins"),
+    (["cellid_000000001-1", "cellid_000000002-1"], ("UMAP",), True, "visium_hd_cells"),
+    (["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1"], ("tsne", "UMAP", "Spatial"), False, "visium_spots"),
+    (["AAACAAGTATCTCCCA-1", "AAACAAGTATCTCCCA-2"], ("UMAP", "Spatial"), False, "multi_library"),
+    (["AAACAAGTATCTCCCA-1"], ("UMAP",), False, "non_spatial"),
+])
+def test_detect_layout(barcodes, projections, cellsegs, expected):
+    assert detect_layout(_layout_fake(barcodes, projections, cellsegs))[0] == expected
+
+
+def test_read_cloupe_refuses_multi_library_and_55um_spot_files(monkeypatch, tmp_path):
+    for barcodes, match in [(["AAACAAGTATCTCCCA-1", "AAACAAGTATCTCCCA-2", "AAACACCAATAACTGC-1"], "aggr"),
+                            (["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1", "AAACAGAGCGACTCCT-1"], "55 um")]:
+        factory = _make_fake_full_cloupe(tmp_path)
+
+        def patched(path, load_csr=True, _f=factory, _b=barcodes):
+            cl = _f(path, load_csr)
+            cl.matrices[0]["Barcodes"] = _b
+            return cl
+        monkeypatch.setattr(extract_module, "Cloupe", patched)
+        with pytest.raises(UnsupportedLayoutError, match=match):
+            read_cloupe("fake.cloupe", include_image=False, verbose=False)
+
+
+def test_read_cloupe_layout_check_false_reads_55um_with_unset_array_positions(monkeypatch, tmp_path):
+    factory = _make_fake_full_cloupe(tmp_path)
+    spots = ["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1", "AAACAGAGCGACTCCT-1"]
+
+    def patched(path, load_csr=True):
+        cl = factory(path, load_csr)
+        cl.matrices[0]["Barcodes"] = spots
+        return cl
+    monkeypatch.setattr(extract_module, "Cloupe", patched)
+    d = read_cloupe("fake.cloupe", include_image=False, layout_check=False, verbose=False)
+    assert d.format_info["layout"] == "visium_spots"
+    assert d.array_row.tolist() == [0, 0, 0] and d.array_col.tolist() == [0, 0, 0]
+    assert d.counts.shape == (3, 3)
+
+
+# ---------------------------------------------------------------------------
+# 16-bit fluorescence tiles (e.g. Visium_HD_Human_Breast_Cancer_FFPE, Space
+# Ranger 3.1.2): kept at full depth, never clipped at 255 by an RGB
+# conversion; displayed scaled 0 -> channel max, as Space Ranger does.
+# ---------------------------------------------------------------------------
+
+def _gray16(values):
+    return Image.fromarray(np.asarray(values, dtype=np.uint16))
+
+
+def test_stitch_tiles_keeps_16bit_tiles_at_full_depth():
+    a = np.array([[0, 1000], [30000, 65535]], dtype=np.uint16)
+    cl = _FakeCloupeTiles(dims=(2, 2), tile_size=2, tiles={5: {(0, 0): _gray16(a)}})
+    img = stitch_tiles(cl)
+    assert img.mode == "F"
+    assert np.asarray(img).tolist() == a.astype(float).tolist()
+
+
+def test_stitch_image_single_16bit_channel_scales_to_its_max():
+    a = np.array([[0, 10000], [20000, 40000]], dtype=np.uint16)
+    cl = _FakeCloupeTiles(dims=(2, 2), tile_size=2, tiles={5: {(0, 0): _gray16(a)}})
+    rgb = np.asarray(stitch_image(cl))
+    assert rgb.shape == (2, 2, 3)
+    assert rgb[..., 0].tolist() == [[0, 63], [127, 255]]
+
+
+def test_stitch_image_16bit_multichannel_composite_scales_each_channel():
+    def fake():
+        blocks, offset = {}, [0]
+        def put(data):
+            start = offset[0]; offset[0] += len(data) + 1
+            blocks[(start, start + len(data))] = data
+            return {"Start": start, "End": start + len(data)}
+        ts, ims, sts = [], [], []
+        for i, (vals, color) in enumerate([([[0, 20000]], "#00ff00"), ([[5000, 10000]], "#ff0000")]):
+            buf = io.BytesIO(); _gray16(vals).save(buf, format="PNG")
+            ts.append({"ParentUuid": f"u{i}", "Dims": [2, 1], "TileSize": 2, "TileOverlap": 0,
+                       "Tiles": {"1/0_0.png": put(buf.getvalue())}})
+            ims.append({"Uuid": f"u{i}", "Channel": i, "Type": "fluorescent"})
+            sts.append({"ParentUuid": f"u{i}", "Contents": put(json.dumps({"colorize": color, "name": f"C{i}"}).encode())})
+        return _FakeCloupeBlocks(index_block={"SpatialImageTiles": ts, "SpatialImages": ims,
+                                              "SpatialImageSettings": sts}, blocks=blocks)
+    rgb = np.asarray(stitch_image(fake()))
+    # green channel: 0, 20000/20000 -> 0, 255; red channel: 5000/10000, 10000/10000 -> 127, 255
+    assert rgb[0, 0].tolist() == [127, 0, 0] and rgb[0, 1].tolist() == [255, 255, 0]
+
+
+def test_tile_reader_returns_16bit_tiles_unclipped(tmp_path):
+    from cloupe_extract import TileReader
+    a = np.array([[0, 300], [40000, 65535]], dtype=np.uint16)
+    path, tile_set = _write_tile_file(tmp_path, {3: {(0, 0): _gray16(a)}}, (2, 2), 2, 0)
+    tr = TileReader(path, tile_set)
+    assert tr.dtype == np.uint16
+    t = tr.read_tile(3, 0, 0)
+    assert t.dtype == np.uint16 and t.tolist() == a.tolist()
+
+
+# ---------------------------------------------------------------------------
+# Feature types from the matrix's own FeatureTypeOffsets table; its "...Sum"
+# categories are the synthetic rows (incl. normalized_sum_* in antibody files).
+# ---------------------------------------------------------------------------
+
+def test_read_feature_types_from_offsets_table():
+    table = json.dumps({"labels": ["Gene Expression", "Antibody Capture", "Sum", "Normalized Sum"],
+                        "offsets": [0, 3, 5, 6], "indices": None}).encode()
+    cl = _FakeCloupeBlocks(index_block={"Matrices": [{"FeatureCount": 7,
+                                                      "FeatureTypeOffsets": {"Start": 0, "End": len(table)}}]},
+                           blocks={(0, len(table)): table})
+    assert read_feature_types(cl) == ["Gene Expression"] * 3 + ["Antibody Capture"] * 2 + ["Sum", "Normalized Sum"]
+
+
+def test_exclude_synthetic_totals_drops_normalized_sum_and_listed_ids():
+    ids = ["G1", "P1", "type_sum_Gene Expression", "normalized_sum_TRUE", "weird_total"]
+    csr = scipy.sparse.csr_matrix(np.arange(10).reshape(5, 2))
+    kept_ids, _, kept, excluded = exclude_synthetic_totals(ids, ids, csr, synthetic_ids={"weird_total"})
+    assert kept_ids == ["G1", "P1"] and kept.shape == (2, 2)
+    assert excluded == ["type_sum_Gene Expression", "normalized_sum_TRUE", "weird_total"]
+
+
+def test_get_embeddings_keeps_duplicate_projection_names():
+    cl = _FakeCloupeBlocks(projections=[
+        {"name": "antibody_capture_2-d", "ndim": 2, "coordinates": [[1.0], [2.0]]},
+        {"name": "antibody_capture_2-d", "ndim": 2, "coordinates": [[3.0], [4.0]]},
+    ])
+    emb = get_embeddings(cl)
+    assert list(emb) == ["antibody_capture_2-d", "antibody_capture_2-d_2"]
+    assert emb["antibody_capture_2-d_2"].tolist() == [[3.0, 4.0]]
+
+
+# ---------------------------------------------------------------------------
+# _matrix.read_counts_csc(): the count matrix streamed from its compressed
+# CSR blocks straight into int32 CSC, two passes, bounded memory.
+# ---------------------------------------------------------------------------
+
+from cloupe_extract._matrix import read_counts_csc
+
+
+def _matrix_info(tmp_path, dense, name="m.bin", member_elems=None):
+    info = _write_csr_blocks(tmp_path / name, dense, member_elems=member_elems)
+    info.update(FeatureCount=dense.shape[0], BarcodeCount=dense.shape[1])
+    return str(tmp_path / name), info
+
+
+def test_read_counts_csc_matches_scipy_across_many_small_chunks(tmp_path):
+    rng = np.random.default_rng(3)
+    dense = rng.integers(1, 50, size=(40, 300)) * (rng.random((40, 300)) < 0.15)
+    dense[7] = 0                       # an empty row
+    path, info = _matrix_info(tmp_path, dense.astype(float))
+    keep = np.ones(40, dtype=bool)
+    keep[[3, 38, 39]] = False          # a middle row and a trailing suffix
+    for chunk in (1, 7, 64, 10_000):   # rows split across chunks, and one chunk
+        m, n_zero = read_counts_csc(path, info, keep_rows=keep, chunk=chunk)
+        assert m.format == "csc" and m.dtype == np.int32 and m.indices.dtype == np.int32
+        assert n_zero == 0 and m.has_sorted_indices
+        assert np.array_equal(m.toarray(), dense[keep])
+        # indices really are sorted within every column
+        assert all(np.all(np.diff(m.indices[a:b]) > 0) for a, b in zip(m.indptr[:-1], m.indptr[1:]))
+
+
+def test_read_counts_csc_drops_explicit_zeros(tmp_path):
+    import gzip
+    # Hand-built CSR with an explicit zero stored at (0, 1)
+    data, indices, indptr = np.array([5.0, 0.0, 2.0]), np.array([0, 1, 2]), np.array([0, 2, 3])
+    buf, info = bytearray(), {"FeatureCount": 2, "BarcodeCount": 3}
+    for key, arr in (("CSRValues", data.astype("<f8")), ("CSRIndices", indices.astype("<u8")),
+                     ("CSRPointers", indptr.astype("<u8"))):
+        payload = gzip.compress(arr.tobytes())
+        info[key] = {"Start": len(buf), "End": len(buf) + len(payload), "ArraySize": arr.size}
+        buf += payload
+    (tmp_path / "z.bin").write_bytes(bytes(buf))
+    m, n_zero = read_counts_csc(str(tmp_path / "z.bin"), info)
+    assert n_zero == 1 and m.nnz == 2
+    assert m.toarray().tolist() == [[5, 0, 0], [0, 0, 2]]
+
+
+@pytest.mark.parametrize("bad", [1.5, -1.0, float("nan"), 2.0**31])
+def test_read_counts_csc_refuses_values_that_are_not_counts(tmp_path, bad):
+    dense = np.array([[1.0, 0, 2], [0, bad, 0]])
+    path, info = _matrix_info(tmp_path, dense)
+    with pytest.raises(ValueError, match="non-negative integers"):
+        read_counts_csc(path, info)
+
+
+def test_read_counts_csc_rejects_inconsistent_blocks(tmp_path):
+    dense = np.array([[1.0, 0, 2], [0, 3, 0]])
+    path, info = _matrix_info(tmp_path, dense)
+    with pytest.raises(ValueError, match="barcode index out of range"):
+        read_counts_csc(path, dict(info, BarcodeCount=2))
+    with pytest.raises(ValueError, match="row-pointer"):
+        read_counts_csc(path, dict(info, FeatureCount=3))
+    short = dict(info, CSRValues=dict(info["CSRValues"], ArraySize=2))
+    with pytest.raises(ValueError, match="differ in length"):
+        read_counts_csc(path, short)
+
+
+def test_read_counts_csc_empty_matrix(tmp_path):
+    path, info = _matrix_info(tmp_path, np.zeros((2, 4)))
+    m, n_zero = read_counts_csc(path, info)
+    assert m.shape == (2, 4) and m.nnz == 0 and n_zero == 0
+
+
+def _random_counts(seed=3, shape=(40, 300)):
+    rng = np.random.default_rng(seed)
+    return (rng.integers(1, 50, size=shape) * (rng.random(shape) < 0.15)).astype(float)
+
+
+def test_read_counts_csc_indexed_bgzf_blocks_decode_in_parallel(tmp_path):
+    from cloupe_extract._matrix import _member_index
+    dense = _random_counts()
+    path, info = _matrix_info(tmp_path, dense, member_elems=37)
+    nnz = info["CSRValues"]["ArraySize"]
+    assert _member_index(path, info["CSRValues"], nnz * 8) is not None  # index is used
+    keep = np.ones(40, dtype=bool)
+    keep[[0, 39]] = False
+    for chunk in (1, 50, 10_000):  # chunks shorter than, longer than, and the whole block
+        m, _ = read_counts_csc(path, info, keep_rows=keep, chunk=chunk)
+        assert np.array_equal(m.toarray(), dense[keep])
+
+
+def test_read_counts_csc_ignores_an_index_that_does_not_fit(tmp_path):
+    from cloupe_extract._matrix import _member_index
+    dense = _random_counts(seed=4)
+    path, info = _matrix_info(tmp_path, dense, member_elems=37)
+    bad = dict(info["CSRValues"]["Index"], ArraySize=info["CSRValues"]["Index"]["ArraySize"] - 2)
+    info["CSRValues"] = dict(info["CSRValues"], Index=bad)
+    assert _member_index(path, info["CSRValues"], info["CSRValues"]["ArraySize"] * 8) is None
+    m, _ = read_counts_csc(path, info)  # decoded sequentially instead
+    assert np.array_equal(m.toarray(), dense)
+
+
+def test_read_counts_csc_refuses_a_corrupt_indexed_member(tmp_path):
+    dense = _random_counts(seed=5)
+    path, info = _matrix_info(tmp_path, dense, member_elems=37)
+    raw = bytearray((tmp_path / "m.bin").read_bytes())
+    raw[info["CSRIndices"]["Start"] + 30] ^= 0xFF  # inside the first member's deflate data
+    (tmp_path / "m.bin").write_bytes(bytes(raw))
+    with pytest.raises(ValueError):
+        read_counts_csc(path, info)
+
+
+# ---------------------------------------------------------------------------
+# Cell-segmentation GeoJSON: fast regex + np.fromstring path vs json.loads
+# ---------------------------------------------------------------------------
+
+from cloupe_extract.extract import _geojson_rings_fast, _geojson_rings_json
+
+
+def _sr_geojson(features):
+    """Space Ranger's compact GeoJSON text for (cell_id, rings) pairs."""
+    feats = [{"type": "Feature", "id": 0, "geometry": {"type": "Polygon", "coordinates": rings},
+              "properties": {"objectType": "", "cell_id": cid}} for cid, rings in features]
+    return json.dumps({"type": "FeatureCollection", "features": feats},
+                      separators=(",", ":")).encode()
+
+
+_SR_FEATURES = [
+    (2, [[[3643.3, 13932.7], [3643.3, 13940], [3650.6, 13939.9], [3643.3, 13932.7]]]),
+    (12, [[[-1.5e-3, 2.25], [1e5, 0.1], [7, 8.000001], [-1.5e-3, 2.25]]]),
+    (7, [[[0, 0], [1, 0], [1, 1], [0, 0]]]),
+    (12, [[[10, 10], [11, 10], [11, 11], [10, 10]]]),   # duplicate id: later wins
+]
+
+
+def test_geojson_fast_path_matches_json_loads_exactly():
+    raw = _sr_geojson(_SR_FEATURES)
+    fast = _geojson_rings_fast(raw)
+    assert fast is not None
+    slow = _geojson_rings_json(raw)
+    for a, b in zip(fast, slow):
+        assert a.dtype == b.dtype and np.array_equal(a, b)
+    assert fast[0].tolist() == [2, 12, 7, 12] and fast[1].tolist() == [0, 4, 8, 12, 16]
+
+
+@pytest.mark.parametrize("features", [
+    [(1, [[[0, 0], [4, 0], [4, 4], [0, 0]], [[1, 1], [2, 1], [2, 2], [1, 1]]])],   # a hole
+    [(1, [[[0, 0, 5], [4, 0, 5], [4, 4, 5], [0, 0, 5]]])],                          # 3-D vertices
+])
+def test_geojson_fast_path_declines_anything_irregular(features):
+    raw = _sr_geojson(features)
+    assert _geojson_rings_fast(raw) is None
+    assert _geojson_rings_json(raw)[1].tolist() == [0, 4]  # the exterior ring, x/y only
+
+
+def test_geojson_fast_path_declines_multipolygons():
+    raw = _sr_geojson(_SR_FEATURES).replace(b'"Polygon"', b'"MultiPolygon"', 1)
+    assert _geojson_rings_fast(raw) is None
+
+
+def test_cellseg_positions_same_through_both_paths():
+    barcodes = ["cellid_000000002-1", "cellid_000000099-1", "cellid_000000012-1", "cellid_000000007-1"]
+    fast_raw = _sr_geojson(_SR_FEATURES)
+    slow_raw = json.dumps(json.loads(fast_raw)).encode()  # spaced: fast path declines it
+    assert _geojson_rings_fast(slow_raw) is None
+    out = []
+    for raw in (fast_raw, slow_raw):
+        class _Fake:
+            def read_block(self, start, end, as_json=False, verbose=False, _raw=raw):
+                return _raw
+        out.append(extract_module._cellseg_positions_from_geojson(
+            _Fake(), {"Start": 0, "End": len(raw)}, barcodes, len(barcodes)))
+    (c1, r1, f1, b1), (c2, r2, f2, b2) = out
+    assert f1.tolist() == [True, False, True, True] and np.array_equal(f1, f2)
+    assert np.array_equal(c1, c2, equal_nan=True) and np.array_equal(r1, r2, equal_nan=True)
+    assert b1.barcode_index.tolist() == [0, 2, 3]
+    for name in ("barcode_index", "offsets", "x", "y"):
+        assert np.array_equal(getattr(b1, name), getattr(b2, name))
+    # cell 12 appears twice: the later ring (the 10..11 square) wins
+    k = b1.barcode_index.tolist().index(2)
+    assert b1.x[b1.offsets[k]:b1.offsets[k + 1]].tolist() == [10, 11, 11, 10]

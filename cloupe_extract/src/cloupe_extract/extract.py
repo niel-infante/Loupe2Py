@@ -65,6 +65,7 @@ import os
 import re
 import sys
 import time
+import warnings
 
 import numpy as np
 import scipy.io
@@ -77,6 +78,7 @@ except ImportError:
     _HAS_PILLOW = False
 
 from ._vendor.cloupe import Cloupe
+from ._matrix import read_counts_csc
 from .model import CellBoundaries, CloupeData, Labels
 
 
@@ -109,6 +111,15 @@ _TESTED_VERSIONS = {
     "matrix": {"6.3.0", "6.2.0"},
     "projection": {"4.1.0"},
 }
+
+
+class UnsupportedLayoutError(RuntimeError):
+    """Raised when a .cloupe file's data layout is one cloupe_extract does
+    not yet handle correctly (see detect_layout()), as opposed to an
+    unvalidated format version. Pass layout_check=False to read_cloupe() to
+    proceed anyway (for validation work); the message says what would be
+    wrong.
+    """
 
 
 class UnvalidatedFormatVersionError(RuntimeError):
@@ -239,6 +250,10 @@ def _select_pyramid_level(img_w, img_h, levels, target_level=None, target_size=N
     return src_level, level_w, level_h, resize_to
 
 
+# PIL modes of high-bit-depth grayscale tiles (16-bit fluorescence channels).
+_HIGH_DEPTH_MODES = ("I;16", "I;16B", "I;16L", "I;16N", "I", "F")
+
+
 def _tile_layout(tile_size, tile_overlap, col, row):
     """Where one Deep Zoom tile's own content sits, within its level.
 
@@ -276,7 +291,7 @@ def _normalize_region(region, img_w, img_h):
     return x0, y0, x1, y1
 
 
-def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
+def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None, tile_set=0):
     """Reconstruct a tissue image from the cloupe tile pyramid.
 
     Parameters
@@ -301,10 +316,18 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
         region of a multi-billion-pixel image is cheap. None (default) means
         the whole image. At a coarser source level the region's edges are
         rounded outward to that level's pixel grid.
+    tile_set : int
+        Which SpatialImageTiles entry to stitch (default 0). Multichannel
+        fluorescence images store one tile set per channel; use
+        stitch_image() for their colour composite.
 
     Returns
     -------
-    PIL.Image, or None if no tiles are present or Pillow is missing.
+    PIL.Image, or None if no tiles are present or Pillow is missing. Mode
+    "RGB" for 8-bit tiles (brightfield, and 8-bit fluorescence channels,
+    which are grayscale stored as RGB); mode "F" (float32, the tiles' own
+    intensity units) for 16-bit grayscale tiles, as found in 16-bit
+    fluorescence images. stitch_image() turns either into a display RGB.
 
     Tile placement follows the Deep Zoom layout -- see _tile_layout(). Up to
     cloupe_extract 0.4.0 tiles were instead placed (TileSize - TileOverlap)
@@ -337,10 +360,10 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
         return None
 
     tile_sets = cloupe_obj.index_block.get("SpatialImageTiles", [])
-    if not tile_sets:
+    if len(tile_sets) <= tile_set:
         return None
 
-    ts = tile_sets[0]
+    ts = tile_sets[tile_set]
     tiles = ts.get("Tiles", {})
     if not tiles:
         return None
@@ -377,15 +400,22 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
         return None
 
     canvas = None
+    high_depth = False
     for key, col, row in tile_keys:
         info = tiles[key]
         tile_img = Image.open(io.BytesIO(
             cloupe_obj.read_block(info["Start"], info["End"])
         ))
         if canvas is None:
-            # Mode comes from the source tiles (could be "P" or "L"); it is
-            # normalized to RGB after stitching, below.
-            canvas = Image.new(tile_img.mode, (level_w, level_h))
+            # Mode comes from the source tiles. 8-bit modes ("RGB", "P",
+            # "L") are normalized to RGB after stitching, below. 16-bit
+            # grayscale tiles (fluorescence channels, e.g. "I;16") are kept
+            # at full depth in a float canvas: converting them to RGB would
+            # clip every value above 255.
+            high_depth = tile_img.mode in _HIGH_DEPTH_MODES
+            canvas = Image.new("F" if high_depth else tile_img.mode, (level_w, level_h))
+        if high_depth:
+            tile_img = tile_img.convert("I").convert("F")
 
         # This tile's own content (overlap stripped) spans level pixels
         # [x0, x0 + tile_size) x [y0, y0 + tile_size), clipped to the level.
@@ -402,8 +432,10 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None):
         canvas.paste(piece, (cx0 - lx0, cy0 - ly0))
 
     # Force a standard 3-channel RGB image so downstream consumers always get
-    # a consistent array shape regardless of the source tile mode.
-    canvas = canvas.convert("RGB")
+    # a consistent array shape regardless of the (8-bit) source tile mode.
+    # High-bit-depth canvases stay mode "F", in the tiles' own units.
+    if not high_depth:
+        canvas = canvas.convert("RGB")
 
     if resize_to is not None and (level_w, level_h) != tuple(resize_to):
         canvas = canvas.resize(
@@ -438,13 +470,14 @@ class TileReader:
         self.levels = sorted({int(k.split("/")[0]) for k in self.tiles})
 
     @classmethod
-    def from_cloupe(cls, cloupe_obj, cloupe_path=None):
-        """TileReader for a parsed Cloupe object's first tile set, or None
-        if the file has no tissue image."""
+    def from_cloupe(cls, cloupe_obj, cloupe_path=None, tile_set=0):
+        """TileReader for one of a parsed Cloupe object's tile sets (the
+        first by default; multichannel fluorescence images have one per
+        channel, see image_channels()), or None if there is no such image."""
         tile_sets = cloupe_obj.index_block.get("SpatialImageTiles") or []
-        if not tile_sets or not tile_sets[0].get("Tiles"):
+        if len(tile_sets) <= tile_set or not tile_sets[tile_set].get("Tiles"):
             return None
-        return cls(cloupe_path or cloupe_obj.cloupe_path, tile_sets[0])
+        return cls(cloupe_path or cloupe_obj.cloupe_path, tile_sets[tile_set])
 
     @property
     def max_level(self):
@@ -461,8 +494,10 @@ class TileReader:
         return -(-w // self.tile_size), -(-h // self.tile_size)
 
     def read_tile(self, level, col, row):
-        """The tile's own content as a uint8 (height, width, 3) RGB array,
-        clipped to the level's bounds; None if the pyramid has no such tile."""
+        """The tile's own content, clipped to the level's bounds: a uint8
+        (height, width, 3) RGB array, or for a 16-bit fluorescence channel a
+        uint16 (height, width) array at full depth. None if the pyramid has
+        no such tile."""
         key = f"{level}/{col}_{row}.png"
         if key not in self.tiles:
             return None
@@ -472,12 +507,146 @@ class TileReader:
             data = f.read(end - start)
         if data[:2] == b"\x1f\x8b":
             data = gzip.decompress(data)
-        img = Image.open(io.BytesIO(data)).convert("RGB")
+        img = Image.open(io.BytesIO(data))
         x0, y0, lead_x, lead_y = _tile_layout(self.tile_size, self.overlap, col, row)
         lw, lh = self.level_size(level)
         w = min(self.tile_size, lw - x0, img.width - lead_x)
         h = min(self.tile_size, lh - y0, img.height - lead_y)
+        if img.mode in _HIGH_DEPTH_MODES:
+            # 16-bit fluorescence channel: keep every bit (2-D uint16)
+            arr = np.asarray(img)
+            return arr[lead_y:lead_y + h, lead_x:lead_x + w].astype(np.uint16)
+        img = img.convert("RGB")
         return np.asarray(img.crop((lead_x, lead_y, lead_x + w, lead_y + h)), dtype=np.uint8)
+
+    @property
+    def dtype(self):
+        """numpy dtype read_tile() returns: uint16 (2-D tiles) for 16-bit
+        fluorescence channels, otherwise uint8 (H x W x 3 RGB). Found by
+        decoding one tile, once."""
+        if getattr(self, "_dtype", None) is None:
+            key = next(iter(self.tiles))
+            start, end = self.tiles[key]
+            with open(self.cloupe_path, "rb") as f:
+                f.seek(start)
+                data = f.read(end - start)
+            if data[:2] == b"\x1f\x8b":
+                data = gzip.decompress(data)
+            mode = Image.open(io.BytesIO(data)).mode
+            self._dtype = np.dtype(np.uint16 if mode in _HIGH_DEPTH_MODES else np.uint8)
+        return self._dtype
+
+
+def image_channels(cloupe_obj):
+    """The tissue image's channels, joining the file's SpatialImages,
+    SpatialImageTiles and SpatialImageSettings sections by UUID.
+
+    Brightfield (H&E) and pre-colourised images are one channel: one RGB
+    tile set. Multichannel fluorescence (IF) images supplied as a
+    multi-page TIFF are stored as one SpatialImages entry per channel (Type
+    "fluorescent", Channel 0..n-1), each with its own tile set of 8-bit
+    grayscale tiles (stored as RGB with equal planes) and a
+    SpatialImageSettings entry holding Loupe Browser's display colour and
+    channel name, e.g. {"colorize": "#00ff00", "name": "Channel 1"}.
+    Confirmed on the public Visium_FFPE_Mouse_Brain_IF sample (Space
+    Ranger 1.3.0).
+
+    Returns a list of dicts ordered by channel: index, name, color (hex
+    string or None), type ("fluorescent", or the file's own type field, or
+    None), tile_set (index into SpatialImageTiles). Empty if the file has
+    no image tiles.
+    """
+    ib = cloupe_obj.index_block
+    tile_sets = ib.get("SpatialImageTiles") or []
+    if not tile_sets:
+        return []
+    images = {im.get("Uuid"): im for im in (ib.get("SpatialImages") or [])}
+    settings = {}
+    for st in ib.get("SpatialImageSettings") or []:
+        contents = st.get("Contents")
+        if isinstance(contents, dict) and "Start" in contents:
+            try:
+                settings[st.get("ParentUuid")] = cloupe_obj.read_block(
+                    contents["Start"], contents["End"], as_json=True)
+            except Exception:
+                pass
+    channels = []
+    for i, ts in enumerate(tile_sets):
+        im = images.get(ts.get("ParentUuid"), {})
+        st = settings.get(ts.get("ParentUuid"), {})
+        channels.append({
+            "index": im.get("Channel") if im.get("Channel") is not None else i,
+            "name": st.get("name") or im.get("Name") or ts.get("Name") or f"Channel {i + 1}",
+            "color": st.get("colorize"),
+            "type": im.get("Type"),
+            "tile_set": i,
+        })
+    channels.sort(key=lambda c: (c["index"], c["tile_set"]))
+    return channels
+
+
+def is_multichannel_fluorescence(channels):
+    return len(channels) > 1 and all(c["type"] == "fluorescent" for c in channels)
+
+
+def _hex_to_rgb(color, default=(255, 255, 255)):
+    if not isinstance(color, str) or not re.fullmatch(r"#?[0-9a-fA-F]{6}", color):
+        return default
+    color = color.lstrip("#")
+    return tuple(int(color[k:k + 2], 16) for k in (0, 2, 4))
+
+
+def stitch_image(cloupe_obj, target_level=None, target_size=None, region=None):
+    """The tissue image as a single RGB picture: stitch_tiles() for
+    brightfield and single-image files; for multichannel fluorescence, the
+    additive colour composite of all channels using each channel's own
+    display colour from the file (what Loupe Browser shows).
+
+    Each channel is scaled linearly to [0, 1] before compositing: 8-bit
+    channels by 255; 16-bit channels from 0 to the channel's own maximum
+    (in the reconstructed image). That is the mapping Space Ranger uses for
+    its own tissue_hires_image.png: on the public 16-bit
+    Visium_HD_Human_Breast_Cancer_FFPE sample each official plane is linear
+    in its channel (r ~0.998) with a 255-point within ~5% of that channel's
+    maximum; on the 8-bit Visium_FFPE_Mouse_Brain_IF sample each official
+    plane correlates r ~0.98 with the matching channel, with the same
+    channel-to-colour assignment. Up to cloupe_extract 0.4.0 only the first
+    channel was returned, rendered gray -- and a 16-bit channel was clipped
+    at 255 on its way to RGB.
+    """
+    channels = image_channels(cloupe_obj)
+    if not is_multichannel_fluorescence(channels):
+        img = stitch_tiles(cloupe_obj, target_level=target_level,
+                           target_size=target_size, region=region)
+        if img is not None and img.mode == "F":   # single 16-bit channel
+            unit = _unit_scale(np.asarray(img, dtype=np.float32))
+            img = Image.fromarray((unit * 255).astype(np.uint8), "L").convert("RGB")
+        return img
+    acc = None
+    for ch in channels:
+        img = stitch_tiles(cloupe_obj, target_level=target_level, target_size=target_size,
+                           region=region, tile_set=ch["tile_set"])
+        if img is None:
+            continue
+        if img.mode == "F":
+            unit = _unit_scale(np.asarray(img, dtype=np.float32))
+        else:
+            unit = np.asarray(img, dtype=np.uint8)[..., 0].astype(np.float32) / 255.0
+        if acc is None:
+            acc = np.zeros(unit.shape + (3,), dtype=np.float32)
+        acc += unit[..., None] * np.array(_hex_to_rgb(ch["color"]), dtype=np.float32)
+        del unit, img
+    if acc is None:
+        return None
+    np.clip(acc, 0, 255, out=acc)
+    return Image.fromarray(acc.astype(np.uint8), "RGB")
+
+
+def _unit_scale(a):
+    """Linear 0 -> 0, max -> 1 (negative LANCZOS ringing clipped to 0)."""
+    mx = float(a.max()) if a.size else 0.0
+    out = a / mx if mx > 0 else np.zeros_like(a)
+    return np.clip(out, 0.0, 1.0)
 
 
 def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.0),
@@ -656,6 +825,84 @@ def _ragged_polygon_centroids(x, y, offsets):
     return cx + x_ref[starts], cy + y_ref[starts]
 
 
+_GEOJSON_RING = re.compile(
+    rb'"coordinates":\[\[\[([^\]]*(?:\],\[[^\]]*)*)\]\]\]\},"properties":\{[^{}]*?"cell_id":(\d+)[,}]'
+)
+
+
+def _geojson_rings_fast(raw):
+    """Exterior rings and cell ids from Space Ranger's cell-segmentation
+    GeoJSON, without building Python objects for every vertex.
+
+    json.loads() of the whole FeatureCollection costs ~6 KB of Python
+    objects per cell (0.9 GB transient for the 148k-cell Kidney sample,
+    ~8 GB for the 1.3M-cell 11 mm sample, on top of the count matrix).
+    Space Ranger writes compact, completely regular GeoJSON: one
+    single-ring Polygon per feature, '"coordinates":[[[x,y],...]]}' then
+    '"properties":{...,"cell_id":N}'. A regex finds each ring and its cell
+    id, and one np.fromstring() call parses every coordinate (the same
+    correctly rounded decimal -> float64 conversion as json.loads, checked
+    bit-for-bit on the real files).
+
+    Returns None -- the caller falls back to json.loads -- unless the text
+    is exactly that shape: as many matches as features, Polygons and cell
+    ids, no MultiPolygons or holes, and exactly two numbers per vertex.
+    """
+    n_feat = raw.count(b'"Feature"')
+    if (not n_feat or raw.count(b'"Polygon"') != n_feat or raw.count(b'"cell_id"') != n_feat
+            or b"MultiPolygon" in raw or b"]],[[" in raw):
+        return None
+    spans, ids = [], []
+    for m in _GEOJSON_RING.finditer(raw):
+        spans.append(m.span(1))
+        ids.append(int(m.group(2)))
+    if len(spans) != n_feat:
+        return None
+    # "x,y],[x,y],...,[x,y": vertices = '[' count + 1
+    lengths = np.fromiter((raw.count(b"[", a, b) + 1 for a, b in spans),
+                          dtype=np.int64, count=len(spans))
+    text = b" ".join(raw[a:b] for a, b in spans).translate(_RING_TO_SPACES)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # a short read is caught by the count check
+        nums = np.fromstring(text, dtype=np.float64, sep=" ")
+    del text
+    if nums.size != 2 * int(lengths.sum()):
+        return None
+    offsets = np.zeros(len(spans) + 1, dtype=np.int64)
+    np.cumsum(lengths, out=offsets[1:])
+    xy = nums.reshape(-1, 2)
+    return (np.array(ids, dtype=np.int64), offsets,
+            np.ascontiguousarray(xy[:, 0]), np.ascontiguousarray(xy[:, 1]))
+
+
+_RING_TO_SPACES = bytes.maketrans(b"[],", b"   ")
+
+
+def _geojson_rings_json(raw):
+    """General path for _cellseg_positions_from_geojson(): json.loads().
+    Same return value as _geojson_rings_fast(); features that aren't
+    non-empty Polygons with a cell id are skipped."""
+    gj = json.loads(raw)
+    ids, rings = [], []
+    for feat in gj.get("features", []):
+        geom = feat.get("geometry") or {}
+        if geom.get("type") != "Polygon" or not geom.get("coordinates"):
+            continue
+        cid = (feat.get("properties") or {}).get("cell_id")
+        if not isinstance(cid, int):
+            continue
+        ids.append(cid)
+        rings.append(geom["coordinates"][0])
+    del gj
+    lengths = np.fromiter((len(r) for r in rings), dtype=np.int64, count=len(rings))
+    offsets = np.zeros(len(rings) + 1, dtype=np.int64)
+    np.cumsum(lengths, out=offsets[1:])
+    flat = np.fromiter((c for r in rings for pt in r for c in pt[:2]),
+                       dtype=np.float64, count=2 * int(offsets[-1])).reshape(-1, 2)
+    return (np.array(ids, dtype=np.int64), offsets,
+            np.ascontiguousarray(flat[:, 0]), np.ascontiguousarray(flat[:, 1]))
+
+
 def _cellseg_positions_from_geojson(cloupe_obj, geojson_field, barcodes, n_barcodes):
     """Per-cell true area centroids, and the polygons themselves, from
     CellSegs' embedded GeoJSON boundaries.
@@ -682,8 +929,11 @@ def _cellseg_positions_from_geojson(cloupe_obj, geojson_field, barcodes, n_barco
     boundaries is a CellBoundaries ordered by barcode index.
     """
     raw = cloupe_obj.read_block(geojson_field["Start"], geojson_field["End"])
-    gj = json.loads(raw)
+    parsed = _geojson_rings_fast(raw)
+    if parsed is None:
+        parsed = _geojson_rings_json(raw)
     del raw
+    cell_ids, ring_offsets, ring_x, ring_y = parsed
 
     # Map each barcode's own encoded cell id -> its index, parsed from the
     # barcode string itself rather than reconstructed, so this doesn't
@@ -694,33 +944,28 @@ def _cellseg_positions_from_geojson(cloupe_obj, geojson_field, barcodes, n_barco
         if m:
             cellid_to_idx[int(m.group(1))] = i
 
-    ring_of = {}  # barcode index -> exterior ring (later duplicates win)
-    for feat in gj.get("features", []):
-        geom = feat.get("geometry") or {}
-        if geom.get("type") != "Polygon" or not geom.get("coordinates"):
-            continue
-        idx = cellid_to_idx.get((feat.get("properties") or {}).get("cell_id"))
-        if idx is None:
-            continue
-        ring = geom["coordinates"][0]
-        if len(ring) > 0:
-            ring_of[idx] = ring
-    del gj
-
-    order = np.array(sorted(ring_of), dtype=np.int32)
-    rings = [ring_of[i] for i in order.tolist()]
-    del ring_of
-    lengths = np.fromiter((len(r) for r in rings), dtype=np.int64, count=len(rings))
-    offsets = np.zeros(len(rings) + 1, dtype=np.int64)
+    # Rings in file order -> one per barcode, ordered by barcode index;
+    # rings of cells with no barcode are dropped, and if a cell id appears
+    # twice the later ring wins.
+    ring_bc = np.array([cellid_to_idx.get(c, -1) for c in cell_ids.tolist()], dtype=np.int64)
+    lengths_all = np.diff(ring_offsets)
+    last = {}
+    for r, bi in enumerate(ring_bc.tolist()):
+        if bi >= 0 and lengths_all[r] > 0:
+            last[bi] = r
+    order = np.array(sorted(last), dtype=np.int32)
+    sel = np.array([last[i] for i in order.tolist()], dtype=np.int64)
+    del last
+    lengths = lengths_all[sel]
+    offsets = np.zeros(len(sel) + 1, dtype=np.int64)
     np.cumsum(lengths, out=offsets[1:])
-    flat = np.fromiter(
-        (c for r in rings for pt in r for c in pt[:2]),
-        dtype=np.float64, count=2 * int(offsets[-1]),
-    ).reshape(-1, 2)
-    del rings
-    x = np.ascontiguousarray(flat[:, 0])
-    y = np.ascontiguousarray(flat[:, 1])
-    del flat
+    # Gather the selected rings' vertices: position j of ring k comes from
+    # ring_offsets[sel[k]] + j.
+    src = np.arange(int(offsets[-1]), dtype=np.int64)
+    src += np.repeat(ring_offsets[sel] - offsets[:-1], lengths)
+    x = ring_x[src]
+    y = ring_y[src]
+    del src, ring_x, ring_y
 
     pxl_col = np.full(n_barcodes, np.nan)
     pxl_row = np.full(n_barcodes, np.nan)
@@ -966,6 +1211,68 @@ def parse_array_position(barcode, pxl_row, pxl_col, bin_px):
 
 
 # ---------------------------------------------------------------------------
+# Data layout
+# ---------------------------------------------------------------------------
+
+_SPOT_BARCODE_RE = re.compile(r"^[ACGTN]{16}-\d+$")
+
+
+def detect_layout(cloupe_obj):
+    """Classify a .cloupe file's spatial data layout from cheap metadata.
+
+    Returns (layout, details), layout one of:
+      "visium_hd_bins"   Visium HD binned (barcodes s_NNNum_RRRRR_CCCCC-1)
+      "visium_hd_cells"  Visium HD cell segmentation (CellSegs present)
+      "visium_spots"     standard 55 um Visium (v1/CytAssist; 16-mer barcodes)
+      "multi_library"    several libraries in one file (barcode suffixes
+                         -1, -2, ...): the spaceranger aggr layout
+      "non_spatial"      no Spatial projection and no CellSegs
+      "unknown"          spatial, but none of the above
+    details: n_libraries (distinct barcode suffixes) and barcode-style counts.
+    """
+    barcodes = cloupe_obj.matrices[0].get("Barcodes", []) if cloupe_obj.matrices else []
+    suffixes = {bc.rsplit("-", 1)[-1] for bc in barcodes if "-" in bc}
+    sample = barcodes[:2000]
+    hd = sum(1 for bc in sample if _HD_BARCODE_RE.match(bc))
+    spot = sum(1 for bc in sample if _SPOT_BARCODE_RE.match(bc))
+    has_spatial_proj = any(p.get("Name") == "Spatial" for p in cloupe_obj.index_block.get("Projections", []))
+    has_cellsegs = bool(cloupe_obj.index_block.get("CellSegs"))
+    details = {"n_libraries": len(suffixes), "hd_barcodes": hd, "spot_barcodes": spot,
+               "sampled": len(sample)}
+    if len(suffixes) > 1:
+        return "multi_library", details
+    if has_cellsegs and not has_spatial_proj:
+        return "visium_hd_cells", details
+    if has_spatial_proj and sample and hd == len(sample):
+        return "visium_hd_bins", details
+    if has_spatial_proj and sample and spot == len(sample):
+        return "visium_spots", details
+    if not has_spatial_proj and not has_cellsegs:
+        return "non_spatial", details
+    return "unknown", details
+
+
+_LAYOUT_REFUSALS = {
+    "multi_library": (
+        "{name} holds {n_libraries} libraries in one file (barcode suffixes -1, -2, ...): "
+        "the spaceranger aggr layout. cloupe_extract reads one image and one spatial frame, "
+        "so it would place every library's spots in the first library's tissue image. Not "
+        "supported yet (see improvements/aggr-support.md in the Loupe2Py repository). "
+        "spaceranger aggr itself does not support Visium HD."
+    ),
+    "visium_spots": (
+        "{name} is standard 55 um Visium (spot barcodes, not Visium HD). On public Visium "
+        "v1 and CytAssist samples (Space Ranger 1.1.0-2.1.0) the counts, pixel positions, "
+        "spot diameter, UMAP and clusterings read from such files match Space Ranger's "
+        "output exactly, but array_row/array_col (the spot grid indices) do not: standard "
+        "Visium barcodes do not encode them. Not supported yet (see "
+        "improvements/standard-visium-55um.md in the Loupe2Py repository); pass "
+        "layout_check=False to read it anyway, with array_row/array_col left unset (0)."
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
 # Clusterings
 # ---------------------------------------------------------------------------
 
@@ -1069,7 +1376,12 @@ def get_embeddings(cloupe_obj):
             [np.asarray(p["coordinates"][d], dtype=np.float64) for d in range(p["ndim"])]
         )
         coords[np.all(coords == 0.0, axis=1)] = np.nan
-        result[p["name"]] = coords
+        # Names can repeat (Space Ranger 2.1.0 antibody files carry two
+        # "antibody_capture_2-d" projections); keep both.
+        name, k = p["name"], 2
+        while name in result:
+            name, k = f"{p['name']}_{k}", k + 1
+        result[name] = coords
     return result
 
 
@@ -1128,7 +1440,46 @@ def read_provenance(cloupe_obj):
 # Synthetic total rows
 # ---------------------------------------------------------------------------
 
-def exclude_synthetic_totals(feature_ids, feature_names, csr):
+_SYNTHETIC_PREFIXES = ("type_sum_", "genome_sum_", "normalized_sum_")
+
+
+def read_feature_types(cloupe_obj):
+    """Per-feature type labels from the matrix's own FeatureTypeOffsets
+    table, or None if the file has none.
+
+    The table is JSON, e.g. {"labels": ["Gene Expression", "Antibody
+    Capture", "Sum", "Genome Sum", "Normalized Sum"], "offsets": [0, 18085,
+    18120, 18122, 18123], "indices": null}: label k covers features
+    offsets[k] .. offsets[k+1]-1 of the order given by FeatureTypeIndices
+    (the identity in every file seen). The categories whose label ends in
+    "Sum" are the synthetic per-file total rows (see
+    exclude_synthetic_totals()).
+    """
+    m = (cloupe_obj.index_block.get("Matrices") or [{}])[0]
+    off = m.get("FeatureTypeOffsets")
+    n = m.get("FeatureCount")
+    if not isinstance(off, dict) or "Start" not in off or not n:
+        return None
+    try:
+        table = json.loads(cloupe_obj.read_block(off["Start"], off["End"]))
+        labels, offsets = table["labels"], list(table["offsets"])
+    except Exception:
+        return None
+    perm = table.get("indices")
+    idx = m.get("FeatureTypeIndices")
+    if perm is None and isinstance(idx, dict) and "Start" in idx:
+        perm = np.frombuffer(cloupe_obj.read_block(idx["Start"], idx["End"]),
+                             dtype="<u8", count=idx["ArraySize"])
+    perm = np.arange(n) if perm is None else np.asarray(perm, dtype=np.int64)
+    types = [None] * n
+    bounds = offsets + [n]
+    for k, label in enumerate(labels):
+        for j in perm[bounds[k]:bounds[k + 1]].tolist():
+            types[j] = label
+    return types
+
+
+def exclude_synthetic_totals(feature_ids, feature_names, csr, synthetic_ids=None):
     """Drop the .cloupe format's built-in per-file total rows.
 
     Every .cloupe file's Matrices section appends synthetic rows after the
@@ -1142,12 +1493,19 @@ def exclude_synthetic_totals(feature_ids, feature_names, csr):
     barcode) count matches exactly -- this is a pure extra-rows issue, not a
     value-corruption one.
 
+    Space Ranger 2.1.0 files with antibody capture add a third kind,
+    "normalized_sum_TRUE"/"normalized_sum_FALSE". The authoritative list is
+    the matrix's own feature-type table (read_feature_types(): the
+    categories ending in "Sum"); read_cloupe() passes those IDs as
+    synthetic_ids. The name prefixes are a fallback for files without it.
+
     Returns (feature_ids, feature_names, csr, excluded_ids) -- all three
     inputs filtered (or returned as-is, with excluded_ids == [], when there
     is nothing to drop).
     """
+    synthetic_ids = set(synthetic_ids or ())
     real_mask = np.array([
-        not (fid.startswith("type_sum_") or fid.startswith("genome_sum_"))
+        not (fid.startswith(_SYNTHETIC_PREFIXES) or fid in synthetic_ids)
         for fid in feature_ids
     ], dtype=bool)
     if real_mask.all():
@@ -1194,6 +1552,42 @@ def _estimate_seconds(nnz, n_barcodes, n_image_tiles, n_cells=0):
     files) the number of cell polygons to parse."""
     return (_SEC_FIXED + _SEC_PER_NONZERO * nnz + _SEC_PER_BARCODE * n_barcodes
             + _SEC_PER_IMAGE_TILE * n_image_tiles + _SEC_PER_SEGMENTED_CELL * n_cells)
+
+
+# Peak-memory model for read_cloupe(), same inputs as _estimate_seconds().
+# The count matrix dominates: the int32 CSC result is 8 bytes per nonzero
+# (streamed; see _matrix.py), and the front ends add their own copy on top
+# (extra_bytes_per_nonzero). Per barcode: its name, positions, embeddings
+# and labels. Per segmented cell: the GeoJSON text and parse buffers
+# (transient) plus the polygon vertices kept. Image: decoded tiles. Fixed:
+# interpreter, libraries and chunk buffers. Coarse by design, like the time
+# estimate; it exists so that a file too big for the machine is flagged up
+# front instead of silently swapping for an hour.
+_BYTES_PER_NONZERO = 8
+_BYTES_PER_BARCODE = 300
+_BYTES_PER_SEGMENTED_CELL = 2000
+_BYTES_PER_IMAGE_TILE = 512 * 512 * 4
+_BYTES_FIXED = 1.2e9
+
+
+def _estimate_peak_bytes(nnz, n_barcodes, n_image_tiles, n_cells=0, extra_bytes_per_nonzero=0,
+                         extra_bytes_per_cell=0):
+    return (_BYTES_FIXED + (_BYTES_PER_NONZERO + extra_bytes_per_nonzero) * nnz
+            + _BYTES_PER_BARCODE * n_barcodes + _BYTES_PER_IMAGE_TILE * n_image_tiles
+            + (_BYTES_PER_SEGMENTED_CELL + extra_bytes_per_cell) * n_cells)
+
+
+def _physical_memory_bytes():
+    """Installed RAM, or None where the platform doesn't say (Windows)."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return None
+
+
+def _fmt_gb(nbytes):
+    gb = nbytes / 1e9
+    return f"{gb:.1f} GB" if gb < 10 else f"{gb:.0f} GB"
 
 
 def _fmt_duration(sec):
@@ -1263,7 +1657,8 @@ def _format_error(cloupe_path, fmt_info, hint):
 
 
 def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0,
-                include_boundaries=False, verbose=True):
+                include_boundaries=False, layout_check=True, verbose=True,
+                extra_bytes_per_nonzero=0, extra_bytes_per_cell=0):
     """Read everything this package extracts from a .cloupe file, in memory.
 
     This is the path both downstream packages use (loupe2py builds an
@@ -1286,6 +1681,12 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     px_per_bin : float or None
         Tissue-image resolution as output pixels per bin; see
         extract_cloupe(). None means full native resolution.
+    layout_check : bool
+        If True (default), raise UnsupportedLayoutError for data layouts not
+        handled correctly yet (see detect_layout()): several libraries in
+        one file (spaceranger aggr), and standard 55 um Visium spots. False
+        reads them anyway -- for validation work; the error message says
+        what would be wrong.
     include_boundaries : bool
         Also return the cell-segmentation polygons (CloupeData.
         cell_boundaries) -- the exact cell outlines, not just their
@@ -1293,7 +1694,18 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         for binned files. Costs memory (~3M vertices for ~150k cells), no
         extra parsing time: the same GeoJSON is parsed for the centroids.
     verbose : bool
-        Print an up-front time estimate and per-step progress.
+        Print an up-front time and memory estimate and per-step progress.
+        A warning that the estimated memory exceeds 75% of the machine's
+        RAM is printed either way.
+    extra_bytes_per_nonzero : int
+        For front ends: bytes per count-matrix nonzero their own
+        conversion adds at its peak, so the memory estimate covers the
+        whole import (loupe2py's layers["counts"] copy: 8; Loupe2R's
+        dgCMatrix, double values: 8).
+    extra_bytes_per_cell : int
+        Likewise, per segmented cell (cell-segmentation files only): what
+        the front end's own polygon objects cost at their peak (Loupe2R,
+        with segmentations: 6000, measured on the 1.3M-cell 11 mm file).
 
     Returns
     -------
@@ -1316,6 +1728,16 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     if fmt_info["warnings"] and version_check:
         raise _format_error(cloupe_path, fmt_info, "")
 
+    layout, layout_details = detect_layout(light)
+    fmt_info["layout"] = layout
+    if layout in _LAYOUT_REFUSALS:
+        msg = _LAYOUT_REFUSALS[layout].format(name=name, **layout_details)
+        if layout_check:
+            raise UnsupportedLayoutError(msg)
+        print(f"[cloupe] WARNING (layout_check=False): {msg}", flush=True)
+    channels = image_channels(light)
+    fmt_info["image_channels"] = [{k: c[k] for k in ("name", "color", "type")} for c in channels]
+
     mtx_meta = light.index_block["Matrices"][0]
     nnz = int(mtx_meta["CSRValues"]["ArraySize"])
     n_barcodes = int(mtx_meta["BarcodeCount"])
@@ -1325,18 +1747,34 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         img_dims = ts.get("Dims")
         break
     n_tiles = _count_image_tiles(light, img_dims, spot_diam, include_image, px_per_bin)
+    if is_multichannel_fluorescence(channels):
+        n_tiles *= len(channels)
     is_cellseg = (not any(p["name"] == "Spatial" for p in light.projections)
                   and bool(light.index_block.get("CellSegs")))
-    est = _estimate_seconds(nnz, n_barcodes, n_tiles,
-                            n_cells=n_barcodes if is_cellseg else 0)
+    n_cells = n_barcodes if is_cellseg else 0
+    est = _estimate_seconds(nnz, n_barcodes, n_tiles, n_cells=n_cells)
+    mem = _estimate_peak_bytes(nnz, n_barcodes, n_tiles, n_cells=n_cells,
+                               extra_bytes_per_nonzero=extra_bytes_per_nonzero,
+                               extra_bytes_per_cell=extra_bytes_per_cell)
     prog.say(f"Reading {name}: {nnz:,} nonzero counts, {n_barcodes:,} barcodes"
              + (f", {n_tiles:,} image tiles" if n_tiles else "")
              + f" (estimated {_fmt_duration(est * 0.5)}-{_fmt_duration(est * 2)}"
-             " on a laptop)")
+             f" and ~{_fmt_gb(mem)} of memory on a laptop)")
+    ram = _physical_memory_bytes()
+    if ram and mem > 0.75 * ram:
+        # Always shown, even when not verbose: past this point the time
+        # estimate means nothing (the 11 mm sample took 46 min instead of
+        # ~1 under memory pressure).
+        print(f"[cloupe] WARNING: this needs about {_fmt_gb(mem)} of memory and this "
+              f"machine has {_fmt_gb(ram)} of RAM. Expect swapping and a much slower "
+              "read than estimated; close other programs or use a machine with more "
+              "memory.", flush=True)
 
-    # Count matrix.
+    # Count matrix, streamed from its compressed blocks straight into CSC
+    # (see _matrix.py): peak memory is about the result's own size, and the
+    # synthetic total rows are dropped as it is read.
     prog.start("Reading count matrix")
-    cl = Cloupe(cloupe_path, load_csr=True)
+    cl = light
     matrix = cl.matrices[0]
     barcodes = list(matrix["Barcodes"])
     feature_ids = list(matrix["FeatureIds"])
@@ -1353,32 +1791,23 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         f"FeatureCount ({n_features}) != len(FeatureNames) ({len(feature_names)})"
     assert len(barcodes) == n_barcodes, \
         f"BarcodeCount ({n_barcodes}) != len(Barcodes) ({len(barcodes)})"
-    assert matrix["CSR"].shape == (n_features, n_barcodes), \
-        f"CSR shape {matrix['CSR'].shape} != (FeatureCount, BarcodeCount) ({n_features}, {n_barcodes})"
 
-    feature_ids, feature_names, csr, excluded = exclude_synthetic_totals(
-        feature_ids, feature_names, matrix.pop("CSR")
-    )
-    # Values are stored as float64 but are integral UMI counts; convert once
-    # (halves their memory) and refuse rather than truncate if that ever
-    # stops being true.
-    # The range check needs no temporary array; the integrality check
-    # compares against the int32 copy we need anyway (a floor() copy would
-    # cost another full float64 array, 1.7 GB on CRC).
-    values = csr.data
-    not_counts = ValueError(
-        f"{name}: count matrix values are not non-negative integers < 2^31; "
-        "refusing to convert them to integer counts"
-    )
-    if values.size and not (values.min() >= 0 and values.max() < 2**31):
-        raise not_counts
-    int_values = values.astype(np.int32)
-    if not np.array_equal(int_values, values):
-        raise not_counts
-    csr = scipy.sparse.csr_matrix((int_values, csr.indices, csr.indptr), shape=csr.shape)
-    del values, int_values
-    counts = csr.tocsc()
-    del csr
+    all_types = read_feature_types(light)
+    if all_types is None or len(all_types) != len(feature_ids):
+        all_types = ["Gene Expression"] * len(feature_ids)
+    synthetic = {fid for fid, t in zip(feature_ids, all_types)
+                 if isinstance(t, str) and t.endswith("Sum")}
+    keep = np.array([not (fid.startswith(_SYNTHETIC_PREFIXES) or fid in synthetic)
+                     for fid in feature_ids], dtype=bool)
+    excluded = [fid for fid, k in zip(feature_ids, keep) if not k]
+    feature_types = [t for t, k in zip(all_types, keep) if k]
+    feature_ids = [fid for fid, k in zip(feature_ids, keep) if k]
+    feature_names = [fn for fn, k in zip(feature_names, keep) if k]
+    # Values are stored as float64 but are integral UMI counts; they are
+    # converted to int32 chunk by chunk, refusing rather than truncating if
+    # that ever stops being true. Explicit zeros (none seen in real files)
+    # are dropped, so nonzeros per barcode = features detected.
+    counts, _ = read_counts_csc(cl.cloupe_path, matrix, keep_rows=keep, name=name)
     prog.done(f": {len(feature_ids):,} features x {n_barcodes:,} barcodes")
     if excluded:
         prog.say(f"Excluded {len(excluded)} synthetic total row(s): {excluded}")
@@ -1399,7 +1828,12 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         pxl_row = np.full(n_barcodes, np.nan)
     mpp = spatial["microns_per_pixel"] if spatial else None
     bin_px = spatial["bin_size_px"] if spatial else None
-    arr = [parse_array_position(bc, pr, pc, bin_px)
+    # Pixel rounding is only meaningful for a square grid of known pitch
+    # (never actually needed: HD barcodes encode their position). For 55 um
+    # spots the third Spatial coordinate is the spot diameter, not a grid
+    # pitch, and rounding gives wrong indices -- leave them unset (0).
+    grid_px = bin_px if layout != "visium_spots" else None
+    arr = [parse_array_position(bc, pr, pc, grid_px)
            for bc, pr, pc in zip(barcodes, pxl_row.tolist(), pxl_col.tolist())]
     array_row = np.fromiter((a[0] for a in arr), dtype=np.int32, count=n_barcodes)
     array_col = np.fromiter((a[1] for a in arr), dtype=np.int32, count=n_barcodes)
@@ -1411,9 +1845,11 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     # produced.
     image = None
     if include_image:
-        prog.start("Stitching tissue image")
+        prog.start("Stitching tissue image" + (
+            f" ({len(channels)}-channel fluorescence composite)"
+            if is_multichannel_fluorescence(channels) else ""))
         target_size = target_image_size(img_dims, spot_diam, px_per_bin)
-        img = stitch_tiles(cl, target_size=target_size)
+        img = stitch_image(cl, target_size=target_size)
         if img is None:
             prog.done(": no image tiles found (or Pillow unavailable)")
         else:
@@ -1459,7 +1895,7 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         barcodes=barcodes,
         feature_ids=feature_ids,
         feature_names=feature_names,
-        feature_types=["Gene Expression"] * len(feature_ids),
+        feature_types=feature_types,
         pxl_row=pxl_row,
         pxl_col=pxl_col,
         array_row=array_row,

@@ -1,14 +1,41 @@
 # Standard Visium (55 µm spots): v1 and CytAssist support
 
-Scoped 2026-11-27. **Status: future work — attempt only if roadmap Phase 4 is finished by
-~2026-12-13.** May land before the 2027-01-04 resubmission, may not; logged here so it isn't
+Scoped 2026-11-27, updated 2026-11-30. **Status: future work — attempt only if roadmap Phase 4
+is finished by ~2026-12-13. Smaller than first thought: only the grid indices are missing (see
+below).** May land before the 2027-01-04 resubmission, may not; logged here so it isn't
 lost either way.
 
 Reviewer 2 (#6) asked whether 55 µm Visium v1/CytAssist files work. The revision's decision
 (roadmap D2) is to test them, refuse them with an explicit error unless they pass full
 validation, and retitle the paper to Visium HD. This entry is what "full support" would take.
 
-## Now
+## Measured 2026-11-30 (roadmap Phase 4): only the grid indices are wrong
+
+Tested on three public samples with `read_cloupe(version_check=False, layout_check=False)`
+against their official `outs/`:
+- `V1_Adult_Mouse_Brain` (Space Ranger 1.1.0)
+- `Visium_FFPE_Mouse_Brain_IF` (1.3.0)
+- `CytAssist_FFPE_Human_Breast_Cancer` (2.0.0)
+
+**Everything is exact except array_row/array_col.** Exact on all three:
+- the barcode and feature sets;
+- the full matrix (0 differing entries);
+- pixel positions (max |Δ| 0 px);
+- spot diameter (the third `Spatial` coordinate is the spot diameter in px, equal to
+  `spot_diameter_fullres`);
+- UMAP (≤4.8e-7; Space Ranger 1.x wrote fewer decimals);
+- 10/10 clusterings.
+
+These files also carry a t-SNE projection, listed before UMAP.
+
+So the whole job is the grid indices. Their format versions (container 4.1.0 / 5.1.0 / 6.2.0,
+matrix 3.0.0) are outside `_TESTED_VERSIONS`, so the version guard refuses them today. The new
+layout check (`detect_layout()` → "visium_spots", `UnsupportedLayoutError`) refuses them too,
+covering any future 55 µm file whose format versions happen to match HD's (Space Ranger 4.x
+processes standard Visium as well). With `layout_check=False` they are read with
+array_row/array_col left at 0, not mis-rounded.
+
+## Now (before 2026-11-30)
 
 Every piece of position handling assumes Visium HD:
 
