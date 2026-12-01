@@ -1850,3 +1850,73 @@ def test_cellseg_positions_same_through_both_paths():
     # cell 12 appears twice: the later ring (the 10..11 square) wins
     k = b1.barcode_index.tolist().index(2)
     assert b1.x[b1.offsets[k]:b1.offsets[k + 1]].tolist() == [10, 11, 11, 10]
+
+
+def test_bin_size_um_is_exact_for_visium_hd_barcodes():
+    from cloupe_extract.extract import _bin_size_um
+    # mpp * bin_px is 7.999999999999999 on the public CRC file; the barcode
+    # states the nominal size exactly, as Space Ranger's scalefactors do.
+    assert _bin_size_um(["s_008um_00269_00526-1"], 0.2737012522439323, 29.22894920798577) == 8.0
+    assert _bin_size_um(["s_002um_00001_00002-1"], 0.27, 7.4) == 2.0
+    assert _bin_size_um(["cellid_000000002-1"], 0.5, 4.0) == 2.0
+    assert _bin_size_um(["cellid_000000002-1"], None, 4.0) is None
+    assert _bin_size_um([], 0.5, 4.0) == 2.0
+
+
+def _exact_level(native, d):
+    """A pyramid level with exact Deep Zoom geometry: level pixel i is the
+    mean of native pixels [i*d, (i+1)*d) (edge-replicated past the image),
+    so the level is ceil(native/d) px with a partial last pixel."""
+    a = np.asarray(native)
+    h, w = a.shape[:2]
+    H, W = -(-h // d) * d, -(-w // d) * d
+    a = np.pad(a, ((0, H - h), (0, W - w), (0, 0)), mode="edge")
+    return Image.fromarray(a).reduce(d)
+
+
+def _blob_centroid(img):
+    g = np.asarray(img.convert("L"), dtype=float)
+    ys, xs = np.mgrid[:g.shape[0], :g.shape[1]]
+    return (xs * g).sum() / g.sum(), (ys * g).sum() / g.sum()
+
+
+def test_stitch_tiles_downsample_keeps_exact_geometry_at_the_far_edge():
+    # 1003 x 803 px: not a multiple of the level factor 8, so the level's
+    # last pixel covers only part of 8 native px. Resizing the whole level
+    # canvas to the target (up to 0.6.x) stretched that fraction across the
+    # image and put a blob near the far edge ~0.6 output px off.
+    w, h, d = 1003, 803, 8
+    ys, xs = np.mgrid[:h, :w]
+    cx, cy = 951.0, 760.0
+    g = np.exp(-((xs - cx) ** 2 + (ys - cy) ** 2) / (2 * 12.0 ** 2))
+    native = Image.fromarray((np.stack([g] * 3, axis=-1) * 255).astype(np.uint8))
+    level = _exact_level(native, d)
+    tiles = {10: _dzi_tiles(native, 128, 1), 7: _dzi_tiles(level, 128, 1)}
+    cl = _FakeCloupeTiles(dims=(w, h), tile_size=128, tiles=tiles, tile_overlap=1)
+    target = (round(w / d), round(h / d))           # (125, 100): sourced from level 7
+    img = stitch_tiles(cl, target_size=target)
+    assert img.size == target
+    ex, ey = _blob_centroid(img)
+    sx, sy = target[0] / w, target[1] / h
+    # pixel-centre convention: native x maps to (x + 0.5) * s - 0.5
+    assert abs(ex - ((cx + 0.5) * sx - 0.5)) < 0.1
+    assert abs(ey - ((cy + 0.5) * sy - 0.5)) < 0.1
+
+
+def test_stitch_tiles_downsampled_region_is_not_shifted_by_level_rounding():
+    # A region whose edges fall inside level pixels must come out where
+    # those native pixels are, not snapped outward to the level grid.
+    w, h, d = 1003, 803, 8
+    ys, xs = np.mgrid[:h, :w]
+    cx, cy = 437.0, 389.0
+    g = np.exp(-((xs - cx) ** 2 + (ys - cy) ** 2) / (2 * 10.0 ** 2))
+    native = Image.fromarray((np.stack([g] * 3, axis=-1) * 255).astype(np.uint8))
+    tiles = {10: _dzi_tiles(native, 128, 1), 7: _dzi_tiles(_exact_level(native, d), 128, 1)}
+    cl = _FakeCloupeTiles(dims=(w, h), tile_size=128, tiles=tiles, tile_overlap=1)
+    region = (301, 253, 581, 525)                    # 280 x 272 px, edges off the 8-px grid
+    target = (35, 34)
+    img = stitch_tiles(cl, region=region, target_size=target)
+    ex, ey = _blob_centroid(img)
+    sx, sy = target[0] / (region[2] - region[0]), target[1] / (region[3] - region[1])
+    assert abs(ex - ((cx - region[0] + 0.5) * sx - 0.5)) < 0.1
+    assert abs(ey - ((cy - region[1] + 0.5) * sy - 0.5)) < 0.1

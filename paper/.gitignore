@@ -1,0 +1,4 @@
+data/
+__pycache__/
+# Vector/print versions are regenerated for submission; PNGs are committed.
+figures/*.pdf

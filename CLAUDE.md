@@ -11,7 +11,8 @@ Loupe2Py imports 10x Genomics `.cloupe` files (including Visium HD, binned and c
 | `src/loupe2py/anndata_io.py` | Builds the `AnnData` object from `cloupe_extract.extract_cloupe()`'s output files — this package's own, novel logic. |
 | `src/loupe2py/__init__.py` | Re-exports `cloupe_to_anndata` (own) and `extract_cloupe` (from `cloupe_extract`, for convenience/backward compatibility) as the public API. |
 | `tests/test_anndata_io_helpers.py` | Unit tests for `anndata_io.py`'s pure-logic helpers. |
-| `tests/test_integration_visium_hd.py` / `test_integration_cellseg.py` | Opt-in regression tests against real paired `.cloupe`/SpaceRanger `outs/` data, gated by env vars (`LOUPE2PY_TEST_DIR`) since the fixtures live outside the repo. Exercise the full `loupe2py` → `cloupe_extract` path end to end. |
+| `tests/test_integration_visium_hd.py` / `test_integration_cellseg.py` | Opt-in exact comparisons with Space Ranger's own output on the public CRC (8 µm bins, `LOUPE2PY_TEST_DIR=<data>/crc_dataset`) and Kidney (cell segmentation, `LOUPE2PY_CELLSEG_TEST_DIR=<data>/kidney_cellseg`) samples; data from `paper/00_download.sh table1`. Expected values in `tests/fixtures/*_expected.json` come from Space Ranger's own files (`tests/fixtures/make_fixtures.py`); Loupe2R carries copies. |
+| `paper/` | Reproduction package for the JBT paper: one script per table/figure, `00_download.sh` + `datasets.tsv` (public data, SHA-256), `run_all.sh`. See `paper/README.md`. |
 | `cloupe_extract/` | The extraction core itself — see [its own `CLAUDE.md`](cloupe_extract/CLAUDE.md). |
 
 ## When a new SpaceRanger version is released

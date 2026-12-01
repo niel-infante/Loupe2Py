@@ -1,0 +1,38 @@
+{
+ "cloupe": "cloupe_008um.cloupe",
+ "hires_size": [
+  6000,
+  3886
+ ],
+ "native_size": [
+  75250,
+  48740
+ ],
+ "capture_crop_hires_px": [
+  3196,
+  0,
+  5253,
+  1849
+ ],
+ "inset_native_px": [
+  64618,
+  22188,
+  65203,
+  22597
+ ],
+ "inset_bins": [
+  20,
+  14
+ ],
+ "inset_max_pixel_diff": 0,
+ "inset_offset_px": {
+  "dx": 3.740714942782007e-21,
+  "dy": -1.1364844811533452e-18,
+  "abs": 1.1364906373792402e-18,
+  "abs_um": 3.1105891061420286e-19
+ },
+ "bins_drawn_official": 173,
+ "bins_drawn_cloupe": 173,
+ "per_bin_totals_identical": true,
+ "n_bins": 516880
+}

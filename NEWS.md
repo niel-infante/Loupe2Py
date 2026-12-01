@@ -2,6 +2,14 @@
 
 Work for the JBT manuscript revision; see `improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Validation on public data (roadmap Phase 5)
+
+- **The integration tests use public data and check equality, not correlation.** The private sample's fixture is replaced by `tests/fixtures/crc_008um_expected.json` and `kidney_cell_expected.json`. Their values come from Space Ranger's own output for the public 10x Visium HD CRC and Kidney samples (`tests/fixtures/make_fixtures.py`). The tests now require exact agreement with Space Ranger:
+  - **CRC (`LOUPE2PY_TEST_DIR`):** the count matrix entry by entry, pixel positions, grid indices, all 10 clusterings, and the UMAP with its missing set.
+  - **Kidney (new `LOUPE2PY_CELLSEG_TEST_DIR`):** the counts, cell centroids, and every polygon vertex.
+- **New `paper/` reproduction package:** one script per table and figure, plus `00_download.sh` and `datasets.tsv` (URLs and SHA-256 of every public file) and `run_all.sh`.
+- `adata.uns["bin_size_um"]` is now exactly 8.0 for 8 µm bins (was 7.999999999999999); downsampled tissue images are no longer stretched by part of a pyramid pixel. See `cloupe_extract`'s NEWS.
+
 ## Large files (roadmap Phase 4 stress test)
 
 - **Reviewer 1's 11 mm Visium HD file reads with bounded memory.** It took 46 min (estimate: under 3 min) because `cloupe_extract`'s count-matrix read peaked at ~3× the matrix's own size and the laptop swapped. The matrix is now streamed straight into its final form, and cell outlines are parsed without a Python object per vertex; see `cloupe_extract`'s NEWS. `cloupe_to_anndata()` now imports it in 1.5 min with a 13.8 GB peak memory footprint (estimate: ~17 GB).

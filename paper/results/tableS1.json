@@ -1,0 +1,2109 @@
+[
+ {
+  "key": "crc",
+  "data_type": "Visium HD, 8 \u00b5m bins, H&E",
+  "sample": "Human Colorectal Cancer FFPE",
+  "spaceranger": "4.0.1",
+  "file": "cloupe_008um.cloupe",
+  "size_gb": 7.67,
+  "survey": {
+   "format_versions": {
+    "container": "9.0.0",
+    "run": "3.0.0",
+    "matrix": "6.3.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "accepted",
+   "barcode_style": {
+    "visium_hd_bin": 2000
+   },
+   "barcode_suffixes": {
+    "1": 516880
+   },
+   "n_barcodes": 516880,
+   "n_features": 18132,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_hd_bins",
+   "n_libraries": 1,
+   "hd_barcodes": 2000,
+   "spot_barcodes": 0,
+   "sampled": 2000
+  },
+  "refused_by": [],
+  "concordance": {
+   "cloupe": "cloupe_008um.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/crc_dataset/binned_outputs/square_008um/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/crc_dataset/binned_outputs/square_008um/spatial/tissue_positions.parquet",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/crc_dataset/binned_outputs/square_008um/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/crc_dataset/binned_outputs/square_008um/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/crc_dataset/binned_outputs/square_008um/analysis/clustering"
+   },
+   "format_warnings": [],
+   "layout": "visium_hd_bins",
+   "feature_types_cloupe": {
+    "Gene Expression": 18132
+   },
+   "n_barcodes": 516880,
+   "n_features": 18132,
+   "barcodes": {
+    "cloupe": 516880,
+    "official": 516880,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 18132
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 516880,
+    "shared_features": 18132,
+    "differing_entries": 0,
+    "cells_compared": 9372068160,
+    "nnz_cloupe": 216144561,
+    "nnz_official": 216144561,
+    "total_cloupe": 270335193,
+    "total_official": 270335193
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 18132,
+     "total_cloupe": 270335193,
+     "total_official": 270335193
+    }
+   },
+   "positions": {
+    "compared": 516880,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
+   },
+   "spot_diameter": {
+    "cloupe": 29.22894920798577,
+    "official": 29.22894920798577,
+    "cloupe_mpp": 0.2737012522439323,
+    "official_mpp": 0.2737012522439323,
+    "official_bin_size_um": 8.0
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 516363,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 517,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 516363,
+     "labels_identical": true,
+     "unassigned_cloupe": 517
+    }
+   }
+  },
+  "concordance_s": 35.5,
+  "registration": {
+   "official_hires_size": [
+    6000,
+    3886
+   ],
+   "native_size": [
+    75250,
+    48740
+   ],
+   "hires_scalef_json": 0.07973422,
+   "rendered_size": [
+    6000,
+    3886
+   ],
+   "patches_used": 9,
+   "patches_total": 9,
+   "microns_per_pixel": 0.2737012522439323,
+   "pearson_r": 0.9944798948321686,
+   "max_offset_px": 3.643926849963992,
+   "max_offset_um": 0.9973473419204323
+  },
+  "summary": {
+   "status": "validated",
+   "evidence": [
+    "barcodes identical (516,880)",
+    "matrix 0 of 9,372,068,160 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices exact",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 3.6 px (r = 0.994)"
+   ]
+  }
+ },
+ {
+  "key": "kidney",
+  "data_type": "Visium HD, cell segmentation, H&E",
+  "sample": "Human Kidney FFPE",
+  "spaceranger": "4.0.1",
+  "file": "cloupe_cell.cloupe",
+  "size_gb": 3.26,
+  "survey": {
+   "format_versions": {
+    "container": "9.0.0",
+    "run": "3.0.0",
+    "matrix": "6.3.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "accepted",
+   "barcode_style": {
+    "visium_hd_cell": 2000
+   },
+   "barcode_suffixes": {
+    "1": 148056
+   },
+   "n_barcodes": 148056,
+   "n_features": 18132,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": true,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_hd_cells",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 0,
+   "sampled": 2000
+  },
+  "refused_by": [],
+  "concordance": {
+   "cloupe": "cloupe_cell.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/kidney_cellseg/official/segmented_outputs/filtered_feature_cell_matrix.h5",
+    "positions": null,
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/kidney_cellseg/official/segmented_outputs/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/kidney_cellseg/official/segmented_outputs/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/kidney_cellseg/official/segmented_outputs/analysis/clustering"
+   },
+   "format_warnings": [],
+   "layout": "visium_hd_cells",
+   "feature_types_cloupe": {
+    "Gene Expression": 18132
+   },
+   "n_barcodes": 148056,
+   "n_features": 18132,
+   "barcodes": {
+    "cloupe": 148056,
+    "official": 148056,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 18132
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 148056,
+    "shared_features": 18132,
+    "differing_entries": 0,
+    "cells_compared": 2684551392,
+    "nnz_cloupe": 43789534,
+    "nnz_official": 43789534,
+    "total_cloupe": 54151874,
+    "total_official": 54151874
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 18132,
+     "total_cloupe": 54151874,
+     "total_official": 54151874
+    }
+   },
+   "positions": "n/a: no official positions file (cell segmentation has none)",
+   "spot_diameter": {
+    "cloupe": 36.50949899266225,
+    "official": null,
+    "cloupe_mpp": 0.2739013209140399,
+    "official_mpp": 0.2739013209140399,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 148055,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 1,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 148055,
+     "labels_identical": true,
+     "unassigned_cloupe": 1
+    }
+   }
+  },
+  "concordance_s": 7.5,
+  "registration": {
+   "official_hires_size": [
+    4456,
+    6000
+   ],
+   "native_size": [
+    32674,
+    43999
+   ],
+   "hires_scalef_json": 0.13636674,
+   "rendered_size": [
+    4456,
+    6000
+   ],
+   "patches_used": 9,
+   "patches_total": 9,
+   "microns_per_pixel": 0.2739013209140399,
+   "pearson_r": 0.9952379422950858,
+   "max_offset_px": 1.8212898222702558,
+   "max_offset_um": 0.49885368808712005
+  },
+  "summary": {
+   "status": "validated",
+   "evidence": [
+    "barcodes identical (148,056)",
+    "matrix 0 of 2,684,551,392 entries differ",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 1.8 px (r = 0.995)"
+   ]
+  }
+ },
+ {
+  "key": "ovary_bins",
+  "data_type": "Visium HD 3\u2032, 8 \u00b5m bins",
+  "sample": "Mouse Ovary",
+  "spaceranger": "4.1.0",
+  "file": "Visium_HD_3prime_Mouse_Ovary_cloupe_008um.cloupe",
+  "size_gb": 0.2,
+  "survey": {
+   "format_versions": {
+    "container": "9.0.0",
+    "run": "3.0.0",
+    "matrix": "6.3.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "accepted",
+   "barcode_style": {
+    "visium_hd_bin": 2000
+   },
+   "barcode_suffixes": {
+    "1": 29140
+   },
+   "n_barcodes": 29140,
+   "n_features": 33696,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_hd_bins",
+   "n_libraries": 1,
+   "hd_barcodes": 2000,
+   "spot_barcodes": 0,
+   "sampled": 2000
+  },
+  "refused_by": [],
+  "concordance": {
+   "cloupe": "Visium_HD_3prime_Mouse_Ovary_cloupe_008um.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/binned_outputs/square_008um/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/binned_outputs/square_008um/spatial/tissue_positions.parquet",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/binned_outputs/square_008um/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/binned_outputs/square_008um/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/binned_outputs/square_008um/analysis/clustering"
+   },
+   "format_warnings": [],
+   "layout": "visium_hd_bins",
+   "feature_types_cloupe": {
+    "Gene Expression": 33696
+   },
+   "n_barcodes": 29140,
+   "n_features": 33696,
+   "barcodes": {
+    "cloupe": 29140,
+    "official": 29140,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 33696
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 29140,
+    "shared_features": 33696,
+    "differing_entries": 0,
+    "cells_compared": 981901440,
+    "nnz_cloupe": 7363231,
+    "nnz_official": 7363231,
+    "total_cloupe": 8859558,
+    "total_official": 8859558
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 33696,
+     "total_cloupe": 8859558,
+     "total_official": 8859558
+    }
+   },
+   "positions": {
+    "compared": 29140,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
+   },
+   "spot_diameter": {
+    "cloupe": 29.209648575994446,
+    "official": 29.209648575994446,
+    "cloupe_mpp": 0.2738821036886658,
+    "official_mpp": 0.2738821036886658,
+    "official_bin_size_um": 8.0
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 29137,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 3,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 29137,
+     "labels_identical": true,
+     "unassigned_cloupe": 3
+    }
+   }
+  },
+  "concordance_s": 1.5,
+  "registration": {
+   "official_hires_size": [
+    6000,
+    4468
+   ],
+   "native_size": [
+    11072,
+    8245
+   ],
+   "hires_scalef_json": 0.5419075,
+   "rendered_size": [
+    6000,
+    4468
+   ],
+   "patches_used": 6,
+   "patches_total": 9,
+   "microns_per_pixel": 0.2738821036886658,
+   "pearson_r": 0.9997249045473908,
+   "max_offset_px": 0.025789073013260434,
+   "max_offset_um": 0.007063165569052367
+  },
+  "summary": {
+   "status": "validated",
+   "evidence": [
+    "barcodes identical (29,140)",
+    "matrix 0 of 981,901,440 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices exact",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 0.0 px (r = 1.000)"
+   ]
+  }
+ },
+ {
+  "key": "ovary_cells",
+  "data_type": "Visium HD 3\u2032, cell segmentation",
+  "sample": "Mouse Ovary",
+  "spaceranger": "4.1.0",
+  "file": "Visium_HD_3prime_Mouse_Ovary_cloupe_cell.cloupe",
+  "size_gb": 0.2,
+  "survey": {
+   "format_versions": {
+    "container": "9.0.0",
+    "run": "3.0.0",
+    "matrix": "6.3.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "accepted",
+   "barcode_style": {
+    "visium_hd_cell": 2000
+   },
+   "barcode_suffixes": {
+    "1": 28556
+   },
+   "n_barcodes": 28556,
+   "n_features": 33696,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": true,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [
+    "10x_Cloud Cell Types (beta)"
+   ],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_hd_cells",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 0,
+   "sampled": 2000
+  },
+  "refused_by": [],
+  "concordance": {
+   "cloupe": "Visium_HD_3prime_Mouse_Ovary_cloupe_cell.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/segmented_outputs/filtered_feature_cell_matrix.h5",
+    "positions": null,
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/segmented_outputs/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/segmented_outputs/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_3prime_Mouse_Ovary/official/segmented_outputs/analysis/clustering"
+   },
+   "format_warnings": [],
+   "layout": "visium_hd_cells",
+   "feature_types_cloupe": {
+    "Gene Expression": 33696
+   },
+   "n_barcodes": 28556,
+   "n_features": 33696,
+   "barcodes": {
+    "cloupe": 28556,
+    "official": 28556,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 33696
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 28556,
+    "shared_features": 33696,
+    "differing_entries": 0,
+    "cells_compared": 962222976,
+    "nnz_cloupe": 6742180,
+    "nnz_official": 6742180,
+    "total_cloupe": 8307594,
+    "total_official": 8307594
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 33696,
+     "total_cloupe": 8307594,
+     "total_official": 8307594
+    }
+   },
+   "positions": "n/a: no official positions file (cell segmentation has none)",
+   "spot_diameter": {
+    "cloupe": 36.51206071999306,
+    "official": null,
+    "cloupe_mpp": 0.2738821036886658,
+    "official_mpp": 0.2738821036886658,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 28556,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 0,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 28556,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    }
+   }
+  },
+  "concordance_s": 1.3,
+  "registration": {
+   "official_hires_size": [
+    6000,
+    4468
+   ],
+   "native_size": [
+    11072,
+    8245
+   ],
+   "hires_scalef_json": 0.5419075,
+   "rendered_size": [
+    6000,
+    4468
+   ],
+   "patches_used": 6,
+   "patches_total": 9,
+   "microns_per_pixel": 0.2738821036886658,
+   "pearson_r": 0.9997249045473908,
+   "max_offset_px": 0.026095534885531246,
+   "max_offset_um": 0.007147099991330264
+  },
+  "summary": {
+   "status": "validated",
+   "evidence": [
+    "barcodes identical (28,556)",
+    "matrix 0 of 962,222,976 entries differ",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 0.0 px (r = 1.000)"
+   ]
+  }
+ },
+ {
+  "key": "hd_breast_if",
+  "data_type": "Visium HD, 8 \u00b5m bins, 16-bit IF (3 channels)",
+  "sample": "Human Breast Cancer FFPE",
+  "spaceranger": "3.1.2",
+  "file": "Visium_HD_Human_Breast_Cancer_FFPE_cloupe_008um.cloupe",
+  "size_gb": 3.92,
+  "survey": {
+   "format_versions": {
+    "container": "8.0.0",
+    "run": "3.0.0",
+    "matrix": "6.2.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "accepted",
+   "barcode_style": {
+    "visium_hd_bin": 2000
+   },
+   "barcode_suffixes": {
+    "1": 663857
+   },
+   "n_barcodes": 663857,
+   "n_features": 18085,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 3,
+   "spatial_images": 3,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "I;16"
+   ]
+  },
+  "layout": {
+   "layout": "visium_hd_bins",
+   "n_libraries": 1,
+   "hd_barcodes": 2000,
+   "spot_barcodes": 0,
+   "sampled": 2000
+  },
+  "refused_by": [],
+  "concordance": {
+   "cloupe": "Visium_HD_Human_Breast_Cancer_FFPE_cloupe_008um.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_Human_Breast_Cancer_FFPE/official/binned_outputs/square_008um/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_Human_Breast_Cancer_FFPE/official/binned_outputs/square_008um/spatial/tissue_positions.parquet",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_Human_Breast_Cancer_FFPE/official/binned_outputs/square_008um/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_Human_Breast_Cancer_FFPE/official/binned_outputs/square_008um/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_Human_Breast_Cancer_FFPE/official/binned_outputs/square_008um/analysis/clustering"
+   },
+   "format_warnings": [],
+   "layout": "visium_hd_bins",
+   "feature_types_cloupe": {
+    "Gene Expression": 18085
+   },
+   "n_barcodes": 663857,
+   "n_features": 18085,
+   "barcodes": {
+    "cloupe": 663857,
+    "official": 663857,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 18085
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 663857,
+    "shared_features": 18085,
+    "differing_entries": 0,
+    "cells_compared": 12005853845,
+    "nnz_cloupe": 59674363,
+    "nnz_official": 59674363,
+    "total_cloupe": 64347405,
+    "total_official": 64347405
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 18085,
+     "total_cloupe": 64347405,
+     "total_official": 64347405
+    }
+   },
+   "positions": {
+    "compared": 663857,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
+   },
+   "spot_diameter": {
+    "cloupe": 24.606256253796488,
+    "official": 24.606256253796488,
+    "cloupe_mpp": 0.3251205676103484,
+    "official_mpp": 0.3251205676103484,
+    "official_bin_size_um": 8.0
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 662474,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 1383,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 662474,
+     "labels_identical": true,
+     "unassigned_cloupe": 1383
+    }
+   }
+  },
+  "concordance_s": 18.3,
+  "registration": {
+   "official_hires_size": [
+    6000,
+    5885
+   ],
+   "native_size": [
+    26049,
+    25550
+   ],
+   "hires_scalef_json": 0.23033513,
+   "rendered_size": [
+    6000,
+    5885
+   ],
+   "patches_used": 2,
+   "patches_total": 9,
+   "microns_per_pixel": 0.3251205676103484,
+   "pearson_r": 0.9921108407107615,
+   "max_offset_px": 3.1986416050743856,
+   "max_offset_um": 1.0399441742238602
+  },
+  "summary": {
+   "status": "validated",
+   "evidence": [
+    "barcodes identical (663,857)",
+    "matrix 0 of 12,005,853,845 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices exact",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 3.2 px (r = 0.992)"
+   ]
+  }
+ },
+ {
+  "key": "colon_11mm",
+  "data_type": "Visium HD 11 mm, cell segmentation (1.3 M cells)",
+  "sample": "Human Colon Cancer Fresh Frozen",
+  "spaceranger": "4.1.0",
+  "file": "Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen_cloupe_cell.cloupe",
+  "size_gb": 9.54,
+  "survey": {
+   "format_versions": {
+    "container": "9.0.0",
+    "run": "3.0.0",
+    "matrix": "6.3.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "accepted",
+   "barcode_style": {
+    "visium_hd_cell": 2000
+   },
+   "barcode_suffixes": {
+    "1": 1302549
+   },
+   "n_barcodes": 1302549,
+   "n_features": 18085,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": true,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [
+    "Azimuth Cell Types (beta)"
+   ],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_hd_cells",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 0,
+   "sampled": 2000
+  },
+  "refused_by": [],
+  "summary": {
+   "status": "reads (no official output compared)",
+   "evidence": []
+  }
+ },
+ {
+  "key": "v1_brain",
+  "data_type": "Visium v1, 55 \u00b5m spots, H&E",
+  "sample": "Adult Mouse Brain",
+  "spaceranger": "1.1.0",
+  "file": "V1_Adult_Mouse_Brain_cloupe.cloupe",
+  "size_gb": 0.33,
+  "survey": {
+   "format_versions": {
+    "container": "4.1.0",
+    "run": "3.0.0",
+    "matrix": "3.0.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "refused",
+   "barcode_style": {
+    "spot_16mer": 2000
+   },
+   "barcode_suffixes": {
+    "1": 2702
+   },
+   "n_barcodes": 2702,
+   "n_features": 32285,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "K-means (K=2)",
+    "K-means (K=3)",
+    "K-means (K=4)",
+    "K-means (K=5)",
+    "K-means (K=6)",
+    "K-means (K=7)",
+    "K-means (K=8)",
+    "K-means (K=9)",
+    "K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_spots",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 2000,
+   "sampled": 2000
+  },
+  "refused_by": [
+   "format version",
+   "55 \u00b5m layout"
+  ],
+  "concordance": {
+   "cloupe": "V1_Adult_Mouse_Brain_cloupe.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/spatial/tissue_positions_list.csv",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/analysis/umap/2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/analysis/clustering"
+   },
+   "format_warnings": [
+    "container format version '4.1.0' has not been validated (tested: ['8.0.0', '9.0.0'])",
+    "matrix format version '3.0.0' has not been validated (tested: ['6.2.0', '6.3.0'])"
+   ],
+   "layout": "visium_spots",
+   "feature_types_cloupe": {
+    "Gene Expression": 32285
+   },
+   "n_barcodes": 2702,
+   "n_features": 32285,
+   "barcodes": {
+    "cloupe": 2702,
+    "official": 2702,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 32285
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 2702,
+    "shared_features": 32285,
+    "differing_entries": 0,
+    "cells_compared": 87234070,
+    "nnz_cloupe": 16031101,
+    "nnz_official": 16031101,
+    "total_cloupe": 85825294,
+    "total_official": 85825294
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 32285,
+     "total_cloupe": 85825294,
+     "total_official": 85825294
+    }
+   },
+   "positions": {
+    "compared": 2702,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 0.0003700962250185048,
+    "col_exact_frac": 0.0,
+    "max_abs_row": 73,
+    "max_abs_col": 107,
+    "cloupe_all_zero": true
+   },
+   "spot_diameter": {
+    "cloupe": 89.44395653112628,
+    "official": 89.44395653112628,
+    "cloupe_mpp": 0.7267120386985583,
+    "official_mpp": null,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 2702,
+    "max_abs_diff": 4.7656249968497377e-07,
+    "nan_rows_cloupe": 0,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "graphclust": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_10_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_2_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_3_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_4_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_5_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_6_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_7_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_8_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_9_clusters": {
+     "compared": 2702,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    }
+   }
+  },
+  "concordance_s": 1.9,
+  "registration": {
+   "official_hires_size": [
+    1921,
+    2000
+   ],
+   "native_size": [
+    11291,
+    11757
+   ],
+   "hires_scalef_json": 0.17011142,
+   "rendered_size": [
+    1921,
+    2000
+   ],
+   "patches_used": 9,
+   "patches_total": 9,
+   "microns_per_pixel": 0.7267120386985583,
+   "pearson_r": 0.996408365290758,
+   "max_offset_px": 0.4187641727435009,
+   "max_offset_um": 0.30432096570834477
+  },
+  "summary": {
+   "status": "refused (format version, 55 \u00b5m layout)",
+   "evidence": [
+    "barcodes identical (2,702)",
+    "matrix 0 of 87,234,070 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices not set (0)",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 5e-07",
+    "image offset 0.4 px (r = 0.996)"
+   ]
+  }
+ },
+ {
+  "key": "v1_ffpe_if",
+  "data_type": "Visium v1 FFPE, 55 \u00b5m spots, IF",
+  "sample": "Mouse Brain FFPE IF",
+  "spaceranger": "1.3.0",
+  "file": "Visium_FFPE_Mouse_Brain_IF_cloupe.cloupe",
+  "size_gb": 0.48,
+  "survey": {
+   "format_versions": {
+    "container": "5.1.0",
+    "run": "3.0.0",
+    "matrix": "3.0.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "refused",
+   "barcode_style": {
+    "spot_16mer": 2000
+   },
+   "barcode_suffixes": {
+    "1": 2438
+   },
+   "n_barcodes": 2438,
+   "n_features": 19465,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 3,
+   "spatial_images": 3,
+   "clusterings": [
+    "Graph-based",
+    "K-means (K=2)",
+    "K-means (K=3)",
+    "K-means (K=4)",
+    "K-means (K=5)",
+    "K-means (K=6)",
+    "K-means (K=7)",
+    "K-means (K=8)",
+    "K-means (K=9)",
+    "K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_spots",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 2000,
+   "sampled": 2000
+  },
+  "refused_by": [
+   "format version",
+   "55 \u00b5m layout"
+  ],
+  "concordance": {
+   "cloupe": "Visium_FFPE_Mouse_Brain_IF_cloupe.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/spatial/tissue_positions_list.csv",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/analysis/umap/2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/analysis/clustering"
+   },
+   "format_warnings": [
+    "container format version '5.1.0' has not been validated (tested: ['8.0.0', '9.0.0'])",
+    "matrix format version '3.0.0' has not been validated (tested: ['6.2.0', '6.3.0'])"
+   ],
+   "layout": "visium_spots",
+   "feature_types_cloupe": {
+    "Gene Expression": 19465
+   },
+   "n_barcodes": 2438,
+   "n_features": 19465,
+   "barcodes": {
+    "cloupe": 2438,
+    "official": 2438,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 19465
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 2438,
+    "shared_features": 19465,
+    "differing_entries": 0,
+    "cells_compared": 47455670,
+    "nnz_cloupe": 13839864,
+    "nnz_official": 13839864,
+    "total_cloupe": 39725874,
+    "total_official": 39725874
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 19465,
+     "total_cloupe": 39725874,
+     "total_official": 39725874
+    }
+   },
+   "positions": {
+    "compared": 2438,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 0.0,
+    "col_exact_frac": 0.0,
+    "max_abs_row": 77,
+    "max_abs_col": 127,
+    "cloupe_all_zero": true
+   },
+   "spot_diameter": {
+    "cloupe": 188.51585,
+    "official": 188.51585,
+    "cloupe_mpp": 0.3447985938582883,
+    "official_mpp": null,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 2438,
+    "max_abs_diff": 4.761352538906749e-07,
+    "nan_rows_cloupe": 0,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "graphclust": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_10_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_2_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_3_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_4_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_5_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_6_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_7_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_8_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "kmeans_9_clusters": {
+     "compared": 2438,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    }
+   }
+  },
+  "concordance_s": 1.5,
+  "registration": {
+   "official_hires_size": [
+    1885,
+    2000
+   ],
+   "native_size": [
+    25088,
+    26624
+   ],
+   "hires_scalef_json": 0.075120196,
+   "rendered_size": [
+    1885,
+    2000
+   ],
+   "patches_used": 7,
+   "patches_total": 9,
+   "microns_per_pixel": 0.3447985938582883,
+   "pearson_r": 0.9828049949234535,
+   "max_offset_px": 1.9817436575300247,
+   "max_offset_um": 0.6833024265039338
+  },
+  "summary": {
+   "status": "refused (format version, 55 \u00b5m layout)",
+   "evidence": [
+    "barcodes identical (2,438)",
+    "matrix 0 of 47,455,670 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices not set (0)",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 5e-07",
+    "image offset 2.0 px (r = 0.983)"
+   ]
+  }
+ },
+ {
+  "key": "cytassist",
+  "data_type": "CytAssist, 55 \u00b5m spots",
+  "sample": "Human Breast Cancer FFPE",
+  "spaceranger": "2.0.0",
+  "file": "CytAssist_FFPE_Human_Breast_Cancer_cloupe.cloupe",
+  "size_gb": 0.93,
+  "survey": {
+   "format_versions": {
+    "container": "6.2.0",
+    "run": "3.0.0",
+    "matrix": "6.2.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "refused",
+   "barcode_style": {
+    "spot_16mer": 2000
+   },
+   "barcode_suffixes": {
+    "1": 4992
+   },
+   "n_barcodes": 4992,
+   "n_features": 18085,
+   "feature_type_rows": [
+    "Gene Expression"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 1,
+   "spatial_images": 1,
+   "clusterings": [
+    "Graph-based",
+    "Gene Expression K-means (K=2)",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "Gene Expression K-means (K=5)",
+    "Gene Expression K-means (K=6)",
+    "Gene Expression K-means (K=7)",
+    "Gene Expression K-means (K=8)",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "RGB"
+   ]
+  },
+  "layout": {
+   "layout": "visium_spots",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 2000,
+   "sampled": 2000
+  },
+  "refused_by": [
+   "format version",
+   "55 \u00b5m layout"
+  ],
+  "concordance": {
+   "cloupe": "CytAssist_FFPE_Human_Breast_Cancer_cloupe.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/spatial/tissue_positions.csv",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/analysis/clustering"
+   },
+   "format_warnings": [
+    "container format version '6.2.0' has not been validated (tested: ['8.0.0', '9.0.0'])"
+   ],
+   "layout": "visium_spots",
+   "feature_types_cloupe": {
+    "Gene Expression": 18085
+   },
+   "n_barcodes": 4992,
+   "n_features": 18085,
+   "barcodes": {
+    "cloupe": 4992,
+    "official": 4992,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 18085
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 4992,
+    "shared_features": 18085,
+    "differing_entries": 0,
+    "cells_compared": 90280320,
+    "nnz_cloupe": 29737138,
+    "nnz_official": 29737138,
+    "total_cloupe": 115297808,
+    "total_official": 115297808
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 18085,
+     "total_cloupe": 115297808,
+     "total_official": 115297808
+    }
+   },
+   "positions": {
+    "compared": 4992,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 0.01282051282051282,
+    "col_exact_frac": 0.0078125,
+    "max_abs_row": 77,
+    "max_abs_col": 127,
+    "cloupe_all_zero": true
+   },
+   "spot_diameter": {
+    "cloupe": 127.8358082731091,
+    "official": 127.8358082731091,
+    "cloupe_mpp": 0.508464732050144,
+    "official_mpp": null,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 4992,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 0,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 4992,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    }
+   }
+  },
+  "concordance_s": 3.2,
+  "registration": {
+   "official_hires_size": [
+    1809,
+    2000
+   ],
+   "native_size": [
+    19505,
+    21571
+   ],
+   "hires_scalef_json": 0.092717074,
+   "rendered_size": [
+    1808,
+    2000
+   ],
+   "patches_used": 9,
+   "patches_total": 9,
+   "microns_per_pixel": 0.508464732050144,
+   "pearson_r": 0.9870298463287851,
+   "max_offset_px": 2.3532794085705464,
+   "max_offset_um": 1.1965595839179441
+  },
+  "summary": {
+   "status": "refused (format version, 55 \u00b5m layout)",
+   "evidence": [
+    "barcodes identical (4,992)",
+    "matrix 0 of 90,280,320 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices not set (0)",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 2.4 px (r = 0.987)"
+   ]
+  }
+ },
+ {
+  "key": "cytassist_protein",
+  "data_type": "CytAssist, 55 \u00b5m spots, gene + protein, 16-bit IF",
+  "sample": "Human Breast Cancer FFPE (protein)",
+  "spaceranger": "2.1.0",
+  "file": "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer_cloupe.cloupe",
+  "size_gb": 2.77,
+  "survey": {
+   "format_versions": {
+    "container": "6.5.0",
+    "run": "3.0.0",
+    "matrix": "6.2.0",
+    "projection": [
+     "4.1.0"
+    ]
+   },
+   "version_guard": "refused",
+   "barcode_style": {
+    "spot_16mer": 2000
+   },
+   "barcode_suffixes": {
+    "1": 4169
+   },
+   "n_barcodes": 4169,
+   "n_features": 18122,
+   "feature_type_rows": [
+    "Gene Expression",
+    "Antibody Capture"
+   ],
+   "has_cellsegs": false,
+   "n_tile_sets": 3,
+   "spatial_images": 3,
+   "clusterings": [
+    "Graph-based",
+    "Antibody Graph-based",
+    "2",
+    "Gene Expression K-means (K=2)",
+    "3",
+    "Gene Expression K-means (K=3)",
+    "Gene Expression K-means (K=4)",
+    "4",
+    "5",
+    "Gene Expression K-means (K=5)",
+    "6",
+    "Gene Expression K-means (K=6)",
+    "7",
+    "Gene Expression K-means (K=7)",
+    "8",
+    "Gene Expression K-means (K=8)",
+    "9",
+    "Gene Expression K-means (K=9)",
+    "Gene Expression K-means (K=10)",
+    "10"
+   ],
+   "user_celltracks": [],
+   "tile_modes": [
+    "I;16"
+   ]
+  },
+  "layout": {
+   "layout": "visium_spots",
+   "n_libraries": 1,
+   "hd_barcodes": 0,
+   "spot_barcodes": 2000,
+   "sampled": 2000
+  },
+  "refused_by": [
+   "format version",
+   "55 \u00b5m layout"
+  ],
+  "concordance": {
+   "cloupe": "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer_cloupe.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/filtered_feature_bc_matrix.h5",
+    "positions": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/spatial/tissue_positions.csv",
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/analysis/clustering"
+   },
+   "format_warnings": [
+    "container format version '6.5.0' has not been validated (tested: ['8.0.0', '9.0.0'])"
+   ],
+   "layout": "visium_spots",
+   "feature_types_cloupe": {
+    "Antibody Capture": 35,
+    "Gene Expression": 18085
+   },
+   "n_barcodes": 4169,
+   "n_features": 18120,
+   "barcodes": {
+    "cloupe": 4169,
+    "official": 4169,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Antibody Capture": 35,
+    "Gene Expression": 18085
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 4169,
+    "shared_features": 18120,
+    "differing_entries": 0,
+    "cells_compared": 75542280,
+    "nnz_cloupe": 22044492,
+    "nnz_official": 22044492,
+    "total_cloupe": 3432710349,
+    "total_official": 3432710349
+   },
+   "totals_per_type": {
+    "Antibody Capture": {
+     "features": 35,
+     "total_cloupe": 3371162719,
+     "total_official": 3371162719
+    },
+    "Gene Expression": {
+     "features": 18085,
+     "total_cloupe": 61547630,
+     "total_official": 61547630
+    }
+   },
+   "positions": {
+    "compared": 4169,
+    "max_abs_dx_px": 0.0,
+    "max_abs_dy_px": 0.0,
+    "nan_positions": 0
+   },
+   "array": {
+    "row_exact_frac": 0.000959462700887503,
+    "col_exact_frac": 0.0,
+    "max_abs_row": 77,
+    "max_abs_col": 127,
+    "cloupe_all_zero": true
+   },
+   "spot_diameter": {
+    "cloupe": 215.82796322111085,
+    "official": 215.82796322111085,
+    "cloupe_mpp": 0.3011657944128814,
+    "official_mpp": null,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 4169,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 0,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "antibody_capture_graphclust": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_10_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_2_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_3_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_4_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_5_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_6_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_7_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_8_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "antibody_capture_kmeans_9_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_graphclust": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 4169,
+     "labels_identical": true,
+     "unassigned_cloupe": 0
+    }
+   }
+  },
+  "concordance_s": 2.6,
+  "registration": {
+   "official_hires_size": [
+    2000,
+    1957
+   ],
+   "native_size": [
+    23127,
+    22633
+   ],
+   "hires_scalef_json": 0.08647901,
+   "rendered_size": [
+    2000,
+    1957
+   ],
+   "patches_used": 7,
+   "patches_total": 9,
+   "microns_per_pixel": 0.3011657944128814,
+   "pearson_r": 0.9957264393800255,
+   "max_offset_px": 1.1610549121999103,
+   "max_offset_um": 0.3496700249896642
+  },
+  "summary": {
+   "status": "refused (format version, 55 \u00b5m layout)",
+   "evidence": [
+    "barcodes identical (4,169)",
+    "matrix 0 of 75,542,280 entries differ",
+    "positions max |\u0394| 0 px",
+    "array indices not set (0)",
+    "clusterings 20/20 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 1.2 px (r = 0.996)"
+   ]
+  }
+ }
+]

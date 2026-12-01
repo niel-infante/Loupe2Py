@@ -1,0 +1,33 @@
+{
+ "_comment": "Table 1 / Table 2 samples, paths relative to $LOUPE_PAPER_DATA (see 00_download.sh). Read by common.py and table1_concordance.R. 'outs' is the Space Ranger outs/-style directory the standard readers take; 'official' is the part of it matching the .cloupe.",
+ "crc": {
+  "title": "Human Colorectal Cancer FFPE",
+  "mode": "Visium HD, 8 um bins",
+  "dataset_id": "Visium_HD_Human_Colon_Cancer",
+  "url": "https://www.10xgenomics.com/datasets/visium-hd-cytassist-gene-expression-libraries-of-human-crc",
+  "cloupe": "crc_dataset/cloupe_008um.cloupe",
+  "outs": "crc_dataset",
+  "official": "crc_dataset/binned_outputs/square_008um",
+  "matrix": "crc_dataset/binned_outputs/square_008um/filtered_feature_bc_matrix.h5",
+  "positions": "crc_dataset/binned_outputs/square_008um/spatial/tissue_positions.parquet",
+  "spatial": "crc_dataset/binned_outputs/square_008um/spatial",
+  "analysis": "crc_dataset/binned_outputs/square_008um/analysis",
+  "geojson": null,
+  "source_image": "downloads/Visium_HD_Human_Colon_Cancer/Visium_HD_Human_Colon_Cancer_tissue_image.btf"
+ },
+ "kidney": {
+  "title": "Human Kidney FFPE",
+  "mode": "Visium HD, cell segmentation",
+  "dataset_id": "Visium_HD_Human_Kidney_FFPE",
+  "url": "https://www.10xgenomics.com/datasets/visium-hd-cytassist-gene-expression-libraries-human-kidney-ffpe",
+  "cloupe": "kidney_cellseg/cloupe_cell.cloupe",
+  "outs": "kidney_cellseg/official",
+  "official": "kidney_cellseg/official/segmented_outputs",
+  "matrix": "kidney_cellseg/official/segmented_outputs/filtered_feature_cell_matrix.h5",
+  "positions": null,
+  "spatial": "kidney_cellseg/official/segmented_outputs/spatial",
+  "analysis": "kidney_cellseg/official/segmented_outputs/analysis",
+  "geojson": "kidney_cellseg/official/segmented_outputs/cell_segmentations.geojson",
+  "source_image": "downloads/Visium_HD_Human_Kidney_FFPE/Visium_HD_Human_Kidney_FFPE_tissue_image.btf"
+ }
+}

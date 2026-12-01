@@ -120,20 +120,36 @@ Also indebted to the [scverse](https://scverse.org/) ecosystem ([AnnData](https:
 
 ## Validation
 
-`cloupe_to_anndata()` was cross-validated against the official SpaceRanger output for the same Visium HD sample used to validate Loupe2R (8µm bins, 19,072 features × 472,752 barcodes). Results:
+`cloupe_to_anndata()` and `cloupe_to_spatialdata()` were compared with the official Space Ranger
+output of two public 10x Genomics Visium HD samples (Space Ranger 4.0.1): what the functions
+return against Space Ranger's own files for the same run, read independently (the HDF5 matrix,
+`tissue_positions.parquet`, `cell_segmentations.geojson`, `analysis/`). Every check is exact:
 
-| Check | Result |
-|---|---|
-| Barcode overlap (cloupe vs. official filtered matrix) | 100% |
-| Count exact match vs. official (not just correlated) | 100% |
-| `array_row`/`array_col` exact match vs. official `tissue_positions.parquet` | 100% (0 max difference) |
-| `pxl_col`/`pxl_row` correlation | 1.000000 |
+| Check | Colorectal Cancer, 8 µm bins | Kidney, cell segmentation |
+|---|---|---|
+| Barcodes | identical set (516,880) | identical set (148,056) |
+| Count matrix | 0 of 9.37 billion entries differ | 0 of 2.68 billion entries differ |
+| Pixel positions | identical | cell centroids = centroids of the official polygons (≤ 1e-10 px) |
+| `array_row`/`array_col` | identical | none (cells are not on a grid) |
+| Cell polygons | — | 148,056 of 148,056 vertex-for-vertex identical |
+| Graph-based and k-means (K = 2–10) clusterings | 10 of 10 identical | 10 of 10 identical |
+| UMAP | identical to the CSV's precision | identical to the CSV's precision |
+| Full-resolution tissue image vs. the source image given to Space Ranger | 0 of 3.67 billion pixels differ | 0 of 1.44 billion pixels differ |
 
-Identical results to Loupe2R's own validation on the same sample, as expected — same extraction logic underneath. Also smoke-tested against real squidpy functions (`squidpy.gr.spatial_neighbors()`, `squidpy.pl.spatial_scatter()`), not just hand-written assertions.
+The grid indices are exact because Visium HD barcodes state them (`s_008um_00269_00526-1` is
+row 269, column 526), and `cloupe_extract` parses that rather than rounding pixel coordinates.
+Barcodes Space Ranger excluded from its secondary analysis (517 on the colorectal sample) get
+missing UMAP coordinates and cluster labels, flagged in `sr_in_secondary_analysis`, exactly
+matching their absence from Space Ranger's `analysis/` files. The native tissue image is stored
+losslessly in the `.cloupe`; the downsampled image the functions embed by default is a resampled
+copy of it (see [Supported data](#supported-data) for other data types).
 
-The `array_row`/`array_col` result relies on the same fix validated in Loupe2R: Visium HD barcodes encode their exact grid position directly (e.g. `s_008um_00269_00526-1` → row 269, column 526), and `cloupe_extract.extract.parse_array_position()` parses that directly rather than approximating it from pixel coordinates (which was found to disagree with the official grid by hundreds of bins due to a pixel-origin mismatch between the stitched tissue image and SpaceRanger's own coordinate frame). Standard 55 µm Visium barcodes carry no grid position, which is why those files are refused by default (see [Supported data](#supported-data)).
+Every number here is regenerated from the public data by the paper's reproduction package
+([`paper/`](https://github.com/niel-infante/Loupe2Py/tree/main/paper) in Loupe2Py:
+`00_download.sh` fetches and verifies the data, `run_all.sh` rebuilds the tables and figures).
 
-Reproduce this validation yourself (see `tests/test_integration_visium_hd.py`) by setting `LOUPE2PY_TEST_DIR` to a SpaceRanger Visium HD `outs/` directory containing `cloupe_008um.cloupe` and `binned_outputs/square_008um/`, and running `pytest` with the `test` extras installed.
+The same comparisons run as opt-in tests: `LOUPE2PY_TEST_DIR=<data>/crc_dataset` and
+`LOUPE2PY_CELLSEG_TEST_DIR=<data>/kidney_cellseg pytest tests/`.
 
 ## License
 

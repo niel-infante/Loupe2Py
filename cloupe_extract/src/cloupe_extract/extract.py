@@ -437,11 +437,18 @@ def stitch_tiles(cloupe_obj, target_level=None, target_size=None, region=None, t
     if not high_depth:
         canvas = canvas.convert("RGB")
 
-    if resize_to is not None and (level_w, level_h) != tuple(resize_to):
-        canvas = canvas.resize(
-            (max(1, round(resize_to[0])), max(1, round(resize_to[1]))),
-            Image.LANCZOS,
-        )
+    if resize_to is not None:
+        # Resize exactly the region's extent in this level's pixel grid, not
+        # the whole canvas: level pixel i covers native [i*d, (i+1)*d), so a
+        # level is ceil(native/d) px with a partial last pixel, and the canvas
+        # was rounded outward to whole level pixels. Resizing the canvas as a
+        # whole stretched those fractions across the image -- up to d native
+        # px of drift at the far edge (8.9 px on a public CytAssist file,
+        # 0.7 px on the CRC hires-size image).
+        size = (max(1, round(resize_to[0])), max(1, round(resize_to[1])))
+        box = (rx0 / d - lx0, ry0 / d - ly0, rx1 / d - lx0, ry1 / d - ly0)
+        if size != (level_w, level_h) or box != (0, 0, level_w, level_h):
+            canvas = canvas.resize(size, Image.LANCZOS, box=box)
 
     return canvas
 
@@ -1194,6 +1201,20 @@ def _spot_diam_from_index(cloupe_obj):
 _HD_BARCODE_RE = re.compile(r"^s_\d+um_(\d+)_(\d+)-\d+$")
 
 
+_HD_BIN_SIZE_RE = re.compile(r"^s_(\d+)um_\d+_\d+-\d+$")
+
+
+def _bin_size_um(barcodes, mpp, bin_px):
+    """Bin size in microns. Visium HD bin barcodes state it exactly
+    ("s_008um_..." -> 8.0, what Space Ranger's scalefactors_json.json
+    records); otherwise microns_per_pixel x bin pixels, which carries
+    floating-point round-off (7.999999999999999 for 8 um)."""
+    m = _HD_BIN_SIZE_RE.match(barcodes[0]) if len(barcodes) else None
+    if m:
+        return float(int(m.group(1)))
+    return (mpp * bin_px) if (mpp and bin_px) else None
+
+
 def parse_array_position(barcode, pxl_row, pxl_col, bin_px):
     """Return (array_row, array_col) for one barcode.
 
@@ -1871,7 +1892,7 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         "fiducial_diameter_fullres": spot_diam,
         "spot_diameter_fullres": spot_diam,
         "microns_per_pixel": mpp,
-        "bin_size_um": (mpp * bin_px) if (mpp and bin_px) else None,
+        "bin_size_um": _bin_size_um(barcodes, mpp, bin_px),
     }
     if img_dims:
         sf["image_width_px"] = img_dims[0]

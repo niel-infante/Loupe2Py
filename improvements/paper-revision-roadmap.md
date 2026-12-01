@@ -13,7 +13,7 @@
 | 2 — Remove text intermediates | **DONE** 2026-11-27 (results below; 664 s → 33 s in R, 0 differing matrix entries) |
 | 3 — Segmentation geometry | **DONE** 2026-11-27 (results below; polygons identical to official, matches spatialdata-io exactly) |
 | 4 — Data-type coverage | **Code DONE** 2026-11-30 (support matrix measured; 11 mm stress test fixed: needless count-matrix copies removed). Open decisions: 55 µm policy, Xenium/LoupeR test file |
-| 5 — Reproduction package and validation numbers | Not started |
+| 5 — Reproduction package and validation numbers | **DONE** 2026-12-01 except the user-annotation row (needs a Loupe Browser–annotated file). `paper/run_all.sh` regenerates everything from a verified download |
 | 6 — Release | Not started |
 | 7 — Manuscript and response letter | Not started |
 
@@ -404,6 +404,44 @@ Replace the Samuelson fixture with fixtures generated from public CRC and Kidney
     the matching crop of the official input `.btf`.
 - **Figure 2**: add Space Ranger's `tissue_hires_image.png` as a third column at the same zoom.
   Label each panel's px/bin: native 29.2, default 4, Space Ranger hires ≈2.3.
+
+**Phase 5 results (2026-12-01):**
+
+`Loupe2Py/paper/` holds the package: `00_download.sh` + `datasets.tsv` (33 public files, URLs, sizes,
+SHA-256; tested end to end into an empty directory), `run_all.sh`, one script per output, `README.md`
+mapping outputs to scripts, `env/` (pip freeze, R sessionInfo). A full `run_all.sh` on the fresh
+download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|tsv|json`,
+`figures/*.png` (PDFs regenerated, not committed).
+
+- **Table 1** (both front ends, Python and R computed independently, identical results):
+  - CRC 8 µm and Kidney cell segmentation, Space Ranger 4.0.1. Count matrix: 0 of 9.37 G / 2.68 G
+    entries differ. Positions: 0 px (CRC); centroids within 3e-11 px of shapely/GEOS centroids of the
+    official polygons (Kidney). Grid indices exact. 10/10 clusterings identical. UMAP max |Δ| 1.8e-15
+    (CSV round-off), NaN set = Space Ranger's omissions. 148,056/148,056 polygons vertex-identical.
+  - **New row: the native image is pixel-identical to the source microscope image** (the `.btf` 10x
+    publishes): 0 of 3.67 G pixels (CRC), 0 of 1.44 G (Kidney). The tiles are lossless PNG. This
+    replaces the old "r = 0.79, compression" claim outright.
+  - Downsampled image vs Space Ranger hires: 3.6 px (CRC), 1.8 px (Kidney) native = 0.29 / 0.25 hires px.
+  - User annotations: pending.
+- **Table 2** (median of 3, M1 Pro, other apps open): the `.cloupe` readers are as fast as or faster
+  than the standard readers, at lower peak memory, but read 7.7 GB / 3.3 GB of input vs 0.3–1.1 GB.
+  - CRC: `cloupe_to_anndata()` 13.5 s / 5.6 GB vs scanpy 11.2 s / 5.5 GB and spatialdata-io 12.6 s /
+    3.8 GB. `cloupe_to_seurat()` 28.6 s / 5.7 GB vs `Load10X_Spatial()` 33.6 s / 10.4 GB.
+  - Kidney: all readers 3–21 s, 1.1–1.8 GB.
+  - squidpy's `read.visium()` cannot read Visium HD (parquet positions); excluded and stated.
+- **Table S1**: all five Visium HD files validated (incl. 3′ and 16-bit IF); four 55 µm files refused,
+  everything but grid indices exact; 11 mm reads (no official output downloaded).
+- **Figures**: Figure 1 adds bin-scale panels at a right-side tissue edge (source `.btf` vs
+  reconstruction, 8 µm outlines; pixel-identical). Figure 2 adds Space Ranger's hires column; native
+  crops via `region=`, no 3.7 Gpx assembly.
+- **Fixtures/tests**: Samuelson fixture removed; `tests/fixtures/{crc_008um,kidney_cell}_expected.json`
+  from Space Ranger's own files; integration tests in both repos now assert equality.
+- **Core fixes found on the way**: downsampled images were stretched by the coarse level's partial
+  last pixel (up to 8.9 native px at the far edge of a CytAssist image); now resized by the region's
+  exact extent. Some 10x pyramids (CRC, 11 mm) depart from exact halving by up to ~1 level pixel
+  themselves; Kidney and Ovary are exact. `bin_size_um` exact (from the barcode).
+- **Data folder**: raw downloads moved to `Visium/Loupe2R_paper_validation/downloads/` (spatialdata-io
+  trips on a tarball inside an outs dir).
 
 ## Phase 6 — Release (R2 #3)
 

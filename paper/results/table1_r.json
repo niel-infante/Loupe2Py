@@ -1,0 +1,292 @@
+{
+  "crc": {
+    "sample": "Human Colorectal Cancer FFPE",
+    "mode": "Visium HD, 8 um bins",
+    "dataset_id": "Visium_HD_Human_Colon_Cancer",
+    "cloupe_file": "cloupe_008um.cloupe",
+    "front_end": "Loupe2R::cloupe_to_seurat",
+    "loupe2r_version": "0.7.0",
+    "seurat_version": "5.6.0",
+    "barcodes": {
+      "cloupe": 516880,
+      "official": 516880,
+      "identical_set": true,
+      "only_cloupe": 0,
+      "only_official": 0
+    },
+    "features": {
+      "cloupe": 18132,
+      "official": 18132,
+      "identical_names_in_order": true
+    },
+    "matrix": {
+      "entries_compared": 9372068160,
+      "differing_entries": 0,
+      "nnz_cloupe": 216144561,
+      "nnz_official": 216144561,
+      "total_counts_cloupe": 270335193,
+      "total_counts_official": 270335193
+    },
+    "scalefactors": {
+      "microns_per_pixel": {
+        "note": "not stored on the Seurat object"
+      },
+      "spot_diameter_fullres": {
+        "cloupe": 29.2289492079858,
+        "official": 29.2289492079858,
+        "rel_diff": 0
+      },
+      "bin_size_um": {
+        "cloupe": 8,
+        "official": 8,
+        "rel_diff": 0
+      }
+    },
+    "positions": {
+      "compared": 516880,
+      "max_abs_diff_px": 0,
+      "max_abs_diff_um": 0
+    },
+    "array": {
+      "compared": 516880,
+      "row_exact": 516880,
+      "col_exact": 516880,
+      "all_exact": true
+    },
+    "polygons": "n/a: binned file",
+    "clusterings": {
+      "identical": 10,
+      "total": 10,
+      "detail": {
+        "graphclust": {
+          "matched": true,
+          "seurat_column": "sr_Graph.based",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_10_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.10.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_2_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.2.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_3_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.3.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_4_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.4.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_5_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.5.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_6_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.6.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_7_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.7.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_8_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.8.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_9_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.9.",
+          "compared": 516363,
+          "labels_identical": true,
+          "unassigned_cloupe": 517,
+          "unassigned_are_official_omissions": true
+        }
+      }
+    },
+    "umap": {
+      "compared": 516363,
+      "max_abs_diff": 1.77635683940025e-15,
+      "nan_rows": 517,
+      "nan_set_equals_official_omissions": true
+    }
+  },
+  "kidney": {
+    "sample": "Human Kidney FFPE",
+    "mode": "Visium HD, cell segmentation",
+    "dataset_id": "Visium_HD_Human_Kidney_FFPE",
+    "cloupe_file": "cloupe_cell.cloupe",
+    "front_end": "Loupe2R::cloupe_to_seurat",
+    "loupe2r_version": "0.7.0",
+    "seurat_version": "5.6.0",
+    "barcodes": {
+      "cloupe": 148056,
+      "official": 148056,
+      "identical_set": true,
+      "only_cloupe": 0,
+      "only_official": 0
+    },
+    "features": {
+      "cloupe": 18132,
+      "official": 18132,
+      "identical_names_in_order": true
+    },
+    "matrix": {
+      "entries_compared": 2684551392,
+      "differing_entries": 0,
+      "nnz_cloupe": 43789534,
+      "nnz_official": 43789534,
+      "total_counts_cloupe": 54151874,
+      "total_counts_official": 54151874
+    },
+    "scalefactors": {
+      "microns_per_pixel": {
+        "note": "not stored on the Seurat object"
+      }
+    },
+    "positions": {
+      "compared": 148056,
+      "max_abs_diff_px": 3.27418092638254e-11,
+      "max_abs_diff_um": 8.96802480647733e-12,
+      "nan_positions": 0,
+      "reference": "sf/GEOS centroid of the official polygon"
+    },
+    "array": "n/a: cells have no grid indices",
+    "polygons": {
+      "cloupe_polygons": 148056,
+      "official_polygons": 148061,
+      "identical": 148056,
+      "max_abs_vertex_diff_px": 0,
+      "only_official": 5,
+      "only_cloupe": 0
+    },
+    "clusterings": {
+      "identical": 10,
+      "total": 10,
+      "detail": {
+        "graphclust": {
+          "matched": true,
+          "seurat_column": "sr_Graph.based",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_10_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.10.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_2_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.2.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_3_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.3.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_4_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.4.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_5_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.5.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_6_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.6.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_7_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.7.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_8_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.8.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        },
+        "kmeans_9_clusters": {
+          "matched": true,
+          "seurat_column": "sr_Gene.Expression.K.means..K.9.",
+          "compared": 148055,
+          "labels_identical": true,
+          "unassigned_cloupe": 1,
+          "unassigned_are_official_omissions": true
+        }
+      }
+    },
+    "umap": {
+      "compared": 148055,
+      "max_abs_diff": 1.77635683940025e-15,
+      "nan_rows": 1,
+      "nan_set_equals_official_omissions": true
+    }
+  }
+}
