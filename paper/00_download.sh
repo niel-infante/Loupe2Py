@@ -9,6 +9,9 @@
 #            Ranger outputs and source images. Tables 1-2, Figures 1-2. ~48 GB.
 #   tableS1  the other public samples in Supplementary Table S1. ~17 GB.
 #   stress   Reviewer 1's 11 mm Visium HD file (9.5 GB), large-file stress test.
+#   annotated  the Mouse Ovary .cloupe annotated in Loupe Browser, with Loupe's
+#            CSV exports (Table 1b; 0.2 GB). Not deposited publicly yet: the
+#            files are only checked against their checksums if present.
 #
 # Files go to $LOUPE_PAPER_DATA (default paper/data). Every file is listed in
 # paper/datasets.tsv with its URL, size and SHA-256. Downloads resume
@@ -18,7 +21,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 DATA=${LOUPE_PAPER_DATA:-$HERE/data}
 SEL=${*:-table1}
-case " $SEL " in *" all "*) SEL="table1 tableS1 stress" ;; esac
+case " $SEL " in *" all "*) SEL="table1 tableS1 stress annotated" ;; esac
 mkdir -p "$DATA"
 echo "data directory: $DATA"
 echo "groups: $SEL"
@@ -41,6 +44,11 @@ tail -n +2 "$HERE/datasets.tsv" | while IFS=$'\t' read -r group sample sr url de
   fi
   have=0
   [ -f "$out" ] && have=$(wc -c < "$out" | tr -d ' ')
+  if [ "$have" != "$bytes" ] && [ "$url" = "-" ]; then
+    # Files we made (the Loupe Browser-annotated sample) have no public URL yet.
+    echo "missing  $dest: not yet deposited publicly; place it there by hand"
+    continue
+  fi
   if [ "$have" != "$bytes" ]; then
     echo "download $dest ($bytes bytes)"
     curl -fL --retry 5 --retry-all-errors -C - -A curl -o "$out" "$url"

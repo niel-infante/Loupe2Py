@@ -23,7 +23,7 @@ cloupe_to_anndata(
 
 Imports one `.cloupe` file — Visium HD, in either binned or cell-segmentation mode — into a squidpy-ready `AnnData` object, following the same `obsm['spatial']` / `uns['spatial'][library_id]` convention `scanpy`/`squidpy` use. Calls `read_cloupe()` internally (entirely in memory, no intermediate files), then builds:
 - the count matrix, as `layers["counts"]` plus the working `.X`;
-- `obs`: library identity, QC metrics, `array_row`/`array_col`, Space Ranger clusterings as `sr_`-prefixed categoricals with categories in the file's own order, `sr_in_secondary_analysis`, and user cell tracks as categoricals with labels exactly as stored;
+- `obs`: library identity, QC metrics, `array_row`/`array_col`, Space Ranger clusterings as `sr_`-prefixed categoricals with categories in the file's own order, `sr_in_secondary_analysis`, and user cell tracks as categoricals with labels exactly as stored (clusters renamed in Loupe Browser come as the track `<clustering> (Override)`, next to the `sr_` column, which keeps Space Ranger's names);
 - `var`;
 - `obsm['spatial']` (full float64 precision) and `obsm['X_<name>']` for other embeddings;
 - `uns['spatial'][library_id]` (images, scale factors).

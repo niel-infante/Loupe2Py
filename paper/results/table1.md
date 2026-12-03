@@ -12,7 +12,7 @@
 | Clusterings (graph-based, k-means K=2–10) | 10 of 10 identical; 517 unlabelled = Space Ranger's omissions (both) | 10 of 10 identical; 1 unlabelled = Space Ranger's omissions (both) |
 | UMAP | max |Δ| 1.8e-15; 517 NaN = official omissions (both) | max |Δ| 1.8e-15; 1 NaN = official omissions (both) |
 | Cell polygons | n/a (binned) (both) | 148,056 of 148,056 vertex-identical (5 official polygons are cells outside the filtered matrix) (both) |
-| User annotations (Loupe Browser cell tracks) | pending | pending |
+| User annotations (Loupe Browser cell tracks) | none in this file; see Table 1b | none in this file; see Table 1b |
 | Native image vs source image: differing pixels | 0 of 3,667,685,000 (75,250 × 48,740) | 0 of 1,437,623,326 (32,674 × 43,999) |
 | Downsampled image vs Space Ranger hires: max offset | 3.64 px (1.00 µm; 0.29 px of the hires image) | 1.82 px (0.50 µm; 0.25 px of the hires image) |
 
@@ -44,3 +44,28 @@ about one level pixel. Both image rows are measured once
 because both front ends use the same image code.
 
 Software: loupe2py 0.4.0, cloupe_extract 0.3.0, anndata 0.12.19, spatialdata 0.7.3; Loupe2R 0.7.0, Seurat 5.6.0
+
+**Table 1b.** Loupe Browser annotations: each front end against Loupe Browser's own export (Mouse Ovary, cell segmentation, annotated in Loupe Browser 9.1.0; 28,556 cells).
+
+| Exported track | Labels as stored | Cells labelled | Export includes unlabelled | Python | R |
+|---|---|---|---|---|---|
+| ``"\""`` | ``"Ünïcødé ✓"`` | 895 | no | identical | identical |
+| ``"0001 Group"`` | ``"\"Horn\" section"``, ``"Long name, with comma and a trailing space "``, ``"NA"`` | 3,799 | yes | identical | identical |
+| ``"0001 Group"`` | ``"\"Horn\" section"``, ``"Long name, with comma and a trailing space "``, ``"NA"`` | 3,799 | no | identical | identical |
+| ``"10x_Cloud Cell Types (beta)"`` | 21 labels, incl. ``"Low UMI Barcode"``, ``"adipocyte"``, ``"cell"`` | 28,556 | no | identical | identical |
+| ``"Filtered Group"`` | ``"From My Filter"`` | 3 | no | identical | identical |
+| ``"Graph-based (renamed clusters)"`` | 14 labels, incl. ``" leading space cluster"``, ``"Renamin'"`` | 28,556 | no | identical | identical |
+| ``"TRUE"`` | ``"single quote `dit`"`` | 5,053 | no | identical | identical |
+
+The public Mouse Ovary cell-segmentation `.cloupe` (Space Ranger 4.1.0) was annotated in Loupe
+Browser 9.1.0: cell tracks were drawn by hand with labels chosen to break CSV files and type
+inference, two clusters were renamed, and a group was made from a filter. Each track was then
+exported from Loupe Browser as CSV, and the label each front end returns was compared with
+Loupe Browser's, for every barcode, character for character. The exports were read as plain
+text, because a default CSV reader turns labels such as `NA` into missing values: pandas'
+`read_csv()` does so for 1,845 labelled cells here. **Unlabelled:** Loupe Browser's export either omits unlabelled cells or writes
+them with an empty label. The cells each front end leaves missing are exactly those. Loupe
+Browser stores renamed clusters as a separate track, `Graph-based (Override)`, and exports it
+under the clustering's name. Both front ends import it next to `sr_Graph-based`, which keeps
+Space Ranger's names. Loupe Browser also saved the filter, gene lists and image display settings, which are not imported.
+

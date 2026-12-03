@@ -13,7 +13,7 @@
 | 2 — Remove text intermediates | **DONE** 2026-11-27 (results below; 664 s → 33 s in R, 0 differing matrix entries) |
 | 3 — Segmentation geometry | **DONE** 2026-11-27 (results below; polygons identical to official, matches spatialdata-io exactly) |
 | 4 — Data-type coverage | **Code DONE** 2026-11-30 (support matrix measured; 11 mm stress test fixed: needless count-matrix copies removed). Open decisions: 55 µm policy, Xenium/LoupeR test file |
-| 5 — Reproduction package and validation numbers | **DONE** 2026-12-01 except the user-annotation row (needs a Loupe Browser–annotated file). `paper/run_all.sh` regenerates everything from a verified download |
+| 5 — Reproduction package and validation numbers | **DONE** 2026-12-03 (user annotations added as Table 1b). `paper/run_all.sh` regenerates everything from a verified download; reader-facing checks in `papers/Loupe2R/supplement/` |
 | 6 — Release | Not started |
 | 7 — Manuscript and response letter | Not started |
 
@@ -422,7 +422,17 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
     publishes): 0 of 3.67 G pixels (CRC), 0 of 1.44 G (Kidney). The tiles are lossless PNG. This
     replaces the old "r = 0.79, compression" claim outright.
   - Downsampled image vs Space Ranger hires: 3.6 px (CRC), 1.8 px (Kidney) native = 0.29 / 0.25 hires px.
-  - User annotations: pending.
+  - User annotations (added 2026-12-03, **Table 1b**): the public Mouse Ovary cell-seg file, annotated
+    by hand in Loupe Browser 9.1.0 with hostile labels (comma, quotes, back quotes, leading and trailing
+    spaces, `NA`, `TRUE`, a track named `"`, Unicode, 2 renamed clusters, a group from a filter).
+    All 7 Loupe Browser CSV exports match both front ends for every cell, unlabelled cells included.
+    - **Findings:** renamed clusters are a separate track, `<clustering> (Override)`. Saving in Loupe
+      Browser 9.1.0 kept the format versions, so the version guard accepts the file. Loupe Browser also
+      saved `BoolFilters`, `GeneLists` and `SpatialImageSettings`, which are not imported.
+    - **Why it matters:** pandas' default `read_csv` would turn 1,845 `NA` labels into missing values.
+    - **Data:** the file and exports are ours, so 10x does not host them. They are listed in
+      `datasets.tsv` (group `annotated`, URL `-`), awaiting a hosting decision (Phase 6).
+    - **Tests:** `LOUPE2PY_ANNOTATED_TEST_DIR` and `LOUPE2R_ANNOTATED_TEST_DIR`.
 - **Table 2** (median of 3, M1 Pro, other apps open): the `.cloupe` readers are as fast as or faster
   than the standard readers, at lower peak memory, but read 7.7 GB / 3.3 GB of input vs 0.3–1.1 GB.
   - CRC: `cloupe_to_anndata()` 13.5 s / 5.6 GB vs scanpy 11.2 s / 5.5 GB and spatialdata-io 12.6 s /

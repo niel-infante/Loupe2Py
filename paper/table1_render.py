@@ -148,7 +148,10 @@ def rows_for(py, r):
         return s
     out["Cell polygons"] = both(py, r, poly)
 
-    out["User annotations (Loupe Browser cell tracks)"] = "pending"
+    def ua(d):
+        tr = (d.get("user_annotations") or {}).get("celltracks") if isinstance(d, dict) else None
+        return ("none in this file; see Table 1b" if not tr else ", ".join(tr)) if tr is not None else None
+    out["User annotations (Loupe Browser cell tracks)"] = both(py, None, ua).replace(" (Python)", "")
     ni = (py or {}).get("native_image")
     out["Native image vs source image: differing pixels"] = (
         f"{n(ni['differing_pixels'])} of {n(ni['pixels'])} ({ni['size'][0]:,} × {ni['size'][1]:,})"
@@ -207,7 +210,71 @@ def main():
         w.writerow(["metric"] + [f"{C.SAMPLES[k]['title']} ({C.SAMPLES[k]['mode']})" for k in keys])
         for m in metrics:
             w.writerow([m] + [cols[k][m] for k in keys])
+    md += "\n" + table1b()
+    with open(os.path.join(C.RESULTS, "table1.md"), "w") as f:
+        f.write(md)
     print(md)
+
+
+FOOTNOTE_1B = """\
+The public Mouse Ovary cell-segmentation `.cloupe` (Space Ranger 4.1.0) was annotated in Loupe
+Browser {lb}: cell tracks were drawn by hand with labels chosen to break CSV files and type
+inference, two clusters were renamed, and a group was made from a filter. Each track was then
+exported from Loupe Browser as CSV, and the label each front end returns was compared with
+Loupe Browser's, for every barcode, character for character. The exports were read as plain
+text, because a default CSV reader turns labels such as `NA` into missing values: pandas'
+`read_csv()` does so for {na_loss} labelled cells here. **Unlabelled:** Loupe Browser's export either omits unlabelled cells or writes
+them with an empty label. The cells each front end leaves missing are exactly those. Loupe
+Browser stores renamed clusters as a separate track, `Graph-based (Override)`, and exports it
+under the clustering's name. Both front ends import it next to `sr_Graph-based`, which keeps
+Space Ranger's names. Loupe Browser also saved {extra}, which are not imported.
+"""
+
+
+def _labels_cell(labels):
+    def show(x):
+        return "``" + json.dumps(x, ensure_ascii=False) + "``"
+    odd = [x for x in labels if x != x.strip() or any(c in x for c in ',"\'`') or not x.isascii()
+           or x in ("NA", "TRUE", "FALSE") or x[:1].isdigit()]
+    if len(labels) <= 4:
+        return ", ".join(show(x) for x in labels)
+    pick = (odd or labels)[:3]
+    return f"{len(labels)} labels, incl. " + ", ".join(show(x) for x in pick)
+
+
+def table1b():
+    pp = os.path.join(C.RESULTS, "table1b_python.json")
+    if not os.path.exists(pp):
+        return ""
+    py = json.load(open(pp))
+    rp = os.path.join(C.RESULTS, "table1b_r.json")
+    r = {t["export_file"]: t for t in json.load(open(rp))["tracks"]} if os.path.exists(rp) else {}
+    ok = lambda t: "identical" if t and t.get("identical") else ("DIFFERS" if t else "n/a")
+    lines = [f"**Table 1b.** Loupe Browser annotations: each front end against Loupe Browser's "
+             f"own export ({py['sample']}; {py['n_barcodes']:,} cells).", "",
+             "| Exported track | Labels as stored | Cells labelled | Export includes unlabelled | "
+             "Python | R |", "|---|---|---|---|---|---|"]
+    rows = []
+    for t in py["tracks"]:
+        name = t["track"] + (" (renamed clusters)" if t["column"].endswith("(Override)") else "")
+        row = ["``" + json.dumps(name, ensure_ascii=False) + "``", _labels_cell(t["labels"]),
+               f"{t['labelled']:,}", "yes" if t["includes_unlabelled"] else "no",
+               ok(t), ok(r.get(t["export_file"]))]
+        rows.append(row)
+        lines.append("| " + " | ".join(row) + " |")
+    ss = py["saved_sections"]
+    extra = [x for x in ss["annotated"] if x not in ss["imported"]]
+    names = {"BoolFilters": "the filter", "GeneLists": "gene lists", "SpatialImageSettings": "image display settings"}
+    ex = [names.get(x, x) for x in extra]
+    ex = ", ".join(ex[:-1]) + " and " + ex[-1] if len(ex) > 1 else "".join(ex)
+    na_loss = sum(t.get("pandas_default_reads_as_missing", 0) for t in py["tracks"]
+                  if not t["includes_unlabelled"])
+    lines += ["", FOOTNOTE_1B.format(lb=py["loupe_browser"], extra=ex, na_loss=f"{na_loss:,}")]
+    with open(os.path.join(C.RESULTS, "table1b.tsv"), "w", newline="") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["track", "labels", "cells_labelled", "export_includes_unlabelled", "python", "r"])
+        w.writerows(rows)
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

@@ -1,0 +1,179 @@
+{
+ "sample": "Mouse Ovary, cell segmentation, annotated in Loupe Browser 9.1.0",
+ "loupe_browser": "9.1.0",
+ "cloupe_file": "Messy.cloupe",
+ "n_barcodes": 28556,
+ "cloupe_format_info": {
+  "container": "9.0.0",
+  "run": "3.0.0",
+  "matrix": "6.3.0",
+  "projection": [
+   "4.1.0"
+  ]
+ },
+ "tracks": [
+  {
+   "export_file": "\".csv",
+   "track": "\"",
+   "column": "\"",
+   "exported_rows": 895,
+   "labelled": 895,
+   "includes_unlabelled": false,
+   "labels": [
+    "\u00dcn\u00efc\u00f8d\u00e9 \u2713"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  },
+  {
+   "export_file": "0001 Group.csv",
+   "track": "0001 Group",
+   "column": "0001 Group",
+   "exported_rows": 28556,
+   "labelled": 3799,
+   "includes_unlabelled": true,
+   "labels": [
+    "\"Horn\" section",
+    "Long name, with comma and a trailing space ",
+    "NA"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 1845
+  },
+  {
+   "export_file": "0001 Group_ex.csv",
+   "track": "0001 Group",
+   "column": "0001 Group",
+   "exported_rows": 3799,
+   "labelled": 3799,
+   "includes_unlabelled": false,
+   "labels": [
+    "\"Horn\" section",
+    "Long name, with comma and a trailing space ",
+    "NA"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 1845
+  },
+  {
+   "export_file": "10x_Cloud Cell Types (beta).csv",
+   "track": "10x_Cloud Cell Types (beta)",
+   "column": "10x_Cloud Cell Types (beta)",
+   "exported_rows": 28556,
+   "labelled": 28556,
+   "includes_unlabelled": false,
+   "labels": [
+    "Low UMI Barcode",
+    "adipocyte",
+    "cell",
+    "columnar/cuboidal epithelial cell",
+    "connective tissue cell",
+    "endothelial cell",
+    "epithelial cell",
+    "fibroblast",
+    "germ cell",
+    "glandular epithelial cell",
+    "glial cell",
+    "hematopoietic cell",
+    "lymphocyte",
+    "macrophage",
+    "mast cell",
+    "mesenchymal cell",
+    "mural cell",
+    "muscle cell",
+    "smooth muscle cell",
+    "squamous epithelial cell",
+    "stem cell"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  },
+  {
+   "export_file": "Filtered Group.csv",
+   "track": "Filtered Group",
+   "column": "Filtered Group",
+   "exported_rows": 3,
+   "labelled": 3,
+   "includes_unlabelled": false,
+   "labels": [
+    "From My Filter"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  },
+  {
+   "export_file": "Graph-Based.csv",
+   "track": "Graph-based",
+   "column": "Graph-based (Override)",
+   "exported_rows": 28556,
+   "labelled": 28556,
+   "includes_unlabelled": false,
+   "labels": [
+    " leading space cluster",
+    "Cluster 1",
+    "Cluster 10",
+    "Cluster 11",
+    "Cluster 12",
+    "Cluster 13",
+    "Cluster 14",
+    "Cluster 4",
+    "Cluster 5",
+    "Cluster 6",
+    "Cluster 7",
+    "Cluster 8",
+    "Cluster 9",
+    "Renamin'"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  },
+  {
+   "export_file": "TRUE.csv",
+   "track": "TRUE",
+   "column": "TRUE",
+   "exported_rows": 5053,
+   "labelled": 5053,
+   "includes_unlabelled": false,
+   "labels": [
+    "single quote `dit`"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  }
+ ],
+ "saved_sections": {
+  "original": [
+   "CellTracks"
+  ],
+  "annotated": [
+   "BoolFilters",
+   "CellTracks",
+   "GeneLists",
+   "SpatialImageSettings"
+  ],
+  "imported": [
+   "CellTracks"
+  ]
+ }
+}

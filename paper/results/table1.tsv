@@ -9,6 +9,6 @@ Scale factors: relative difference	spot diameter 0, µm/px 0 (Python; not stored
 Clusterings (graph-based, k-means K=2–10)	10 of 10 identical; 517 unlabelled = Space Ranger's omissions (both)	10 of 10 identical; 1 unlabelled = Space Ranger's omissions (both)
 UMAP	max |Δ| 1.8e-15; 517 NaN = official omissions (both)	max |Δ| 1.8e-15; 1 NaN = official omissions (both)
 Cell polygons	n/a (binned) (both)	148,056 of 148,056 vertex-identical (5 official polygons are cells outside the filtered matrix) (both)
-User annotations (Loupe Browser cell tracks)	pending	pending
+User annotations (Loupe Browser cell tracks)	none in this file; see Table 1b	none in this file; see Table 1b
 Native image vs source image: differing pixels	0 of 3,667,685,000 (75,250 × 48,740)	0 of 1,437,623,326 (32,674 × 43,999)
 Downsampled image vs Space Ranger hires: max offset	3.64 px (1.00 µm; 0.29 px of the hires image)	1.82 px (0.50 µm; 0.25 px of the hires image)

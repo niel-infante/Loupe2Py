@@ -28,11 +28,17 @@ step() {
 }
 
 if [ "${SKIP_DOWNLOAD:-0}" != 1 ]; then
-  step "download + verify data" bash "$HERE/00_download.sh" table1 tableS1
+  step "download + verify data" bash "$HERE/00_download.sh" table1 tableS1 annotated
 fi
 step "record software environment" bash "$HERE/env/capture.sh"
 step "Table 1, Python"              "$PYTHON" "$HERE/table1_concordance.py"
 step "Table 1, R"                   "$RSCRIPT" "$HERE/table1_concordance.R"
+if [ -f "$LOUPE_PAPER_DATA/annotated/Messy.cloupe" ]; then
+  step "Table 1b, Python"           "$PYTHON" "$HERE/table1_annotations.py"
+  step "Table 1b, R"                "$RSCRIPT" "$HERE/table1_annotations.R"
+else
+  echo "==== Table 1b skipped: $LOUPE_PAPER_DATA/annotated/ not present (not yet deposited)"
+fi
 step "Table 1, render"              "$PYTHON" "$HERE/table1_render.py"
 step "Table S1"                     "$PYTHON" "$HERE/tableS1_support_matrix.py"
 step "Figure 1"                     "$PYTHON" "$HERE/figure1.py"

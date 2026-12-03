@@ -73,7 +73,7 @@ Files with internal format versions outside the tested set are refused before an
 
 ## What this does and does not do
 
-- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings (`obsm['X_<name>']`), Space Ranger clusterings (`obs['sr_<name>']`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included.
+- Extracts counts, spatial coordinates, the tissue image, UMAP/other embeddings (`obsm['X_<name>']`), Space Ranger clusterings (`obs['sr_<name>']`), and any user-created Loupe Browser cell tracks. Labels come through exactly as stored, commas and leading zeros included; checked against Loupe Browser 9.1.0's own export. Clusters renamed in Loupe Browser come as Loupe Browser stores them: a separate track `<clustering> (Override)`, next to the `sr_` column, which keeps Space Ranger's names.
 - Keeps the cell-segmentation polygons and the full-resolution image with `cloupe_to_spatialdata()` (see above). Plain `AnnData` has no slot for polygons, so `cloupe_to_anndata()` gives one centroid per cell.
 - Captures **one** bin resolution per `.cloupe` file — see the multi-resolution note below.
 - Reflects whatever default, unfiltered pipeline output Loupe Browser was showing — not your own QC, filtering, or normalization choices.

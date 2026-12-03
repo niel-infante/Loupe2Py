@@ -1,0 +1,8 @@
+track	labels	cells_labelled	export_includes_unlabelled	python	r
+"``""\""""``"	"``""Ünïcødé ✓""``"	895	no	identical	identical
+"``""0001 Group""``"	"``""\""Horn\"" section""``, ``""Long name, with comma and a trailing space ""``, ``""NA""``"	3,799	yes	identical	identical
+"``""0001 Group""``"	"``""\""Horn\"" section""``, ``""Long name, with comma and a trailing space ""``, ``""NA""``"	3,799	no	identical	identical
+"``""10x_Cloud Cell Types (beta)""``"	"21 labels, incl. ``""Low UMI Barcode""``, ``""adipocyte""``, ``""cell""``"	28,556	no	identical	identical
+"``""Filtered Group""``"	"``""From My Filter""``"	3	no	identical	identical
+"``""Graph-based (renamed clusters)""``"	"14 labels, incl. ``"" leading space cluster""``, ``""Renamin'""``"	28,556	no	identical	identical
+"``""TRUE""``"	"``""single quote `dit`""``"	5,053	no	identical	identical
