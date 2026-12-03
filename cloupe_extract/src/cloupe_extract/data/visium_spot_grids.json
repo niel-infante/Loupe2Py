@@ -1,0 +1,40 @@
+{
+ "v1": {
+  "file": "visium_spot_grid_v1.tsv.gz",
+  "chemistry_description": "Spatial 3' v1",
+  "n_spots": 4992,
+  "rows": [
+   0,
+   77
+  ],
+  "cols": [
+   0,
+   127
+  ],
+  "source_dataset": "V1_Adult_Mouse_Brain",
+  "spaceranger": "1.1.0",
+  "source_file": "https://cf.10xgenomics.com/samples/spatial-exp/1.1.0/V1_Adult_Mouse_Brain/V1_Adult_Mouse_Brain_spatial.tar.gz (spatial/tissue_positions*.csv)",
+  "license": "CC BY 4.0, 10x Genomics",
+  "held_out_for_validation": "Visium_FFPE_Mouse_Brain_IF",
+  "sha256_uncompressed": "3910ee2f82398dc13be35e44efd07d08cc7f1273a59bb6adc3608e61e768f0d0"
+ },
+ "v4": {
+  "file": "visium_spot_grid_v4.tsv.gz",
+  "chemistry_description": "Visium V4 Slide",
+  "n_spots": 4992,
+  "rows": [
+   0,
+   77
+  ],
+  "cols": [
+   0,
+   127
+  ],
+  "source_dataset": "CytAssist_FFPE_Human_Breast_Cancer",
+  "spaceranger": "2.0.0",
+  "source_file": "https://cf.10xgenomics.com/samples/spatial-exp/2.0.0/CytAssist_FFPE_Human_Breast_Cancer/CytAssist_FFPE_Human_Breast_Cancer_spatial.tar.gz (spatial/tissue_positions*.csv)",
+  "license": "CC BY 4.0, 10x Genomics",
+  "held_out_for_validation": "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer",
+  "sha256_uncompressed": "cf6327319a10bfb99f5b798d6cd71c4efdffc81c3ccbc55354f2c6426ce94e23"
+ }
+}

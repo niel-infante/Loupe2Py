@@ -225,6 +225,22 @@ def apply_homography(H, x, y):
     return pts[0] / pts[2], pts[1] / pts[2]
 
 
+def spot_circle_shapes(data, barcodes):
+    """GeoDataFrame of 55 um Visium spots as circles (centre + radius in
+    full-resolution px), indexed by barcode -- how spatialdata-io's own
+    visium() reader represents them. Spots are round, on a hexagonal grid,
+    so the square outlines used for Visium HD bins would be wrong."""
+    import geopandas as gpd
+    import shapely
+    from spatialdata.models import ShapesModel
+    from spatialdata.transformations import Identity
+
+    centers = shapely.points(np.column_stack([data.pxl_col, data.pxl_row]))
+    gdf = gpd.GeoDataFrame(geometry=centers, index=pd.Index(barcodes, name="barcode"))
+    gdf["radius"] = float(data.scalefactors["spot_diameter_fullres"]) / 2
+    return ShapesModel.parse(gdf, transformations={COORDINATE_SYSTEM: Identity()})
+
+
 def bin_square_shapes(data, barcodes, max_residual_px=0.5):
     """GeoDataFrame of each bin's exact outline, indexed by barcode: the four
     grid corners (array_row +/- 0.5, array_col +/- 0.5) mapped through the
@@ -299,6 +315,9 @@ def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, vers
       binned files:
         shapes["<lib>_square_<NNN>um"]      bin outlines
         tables["square_<NNN>um"]            instance_key "barcode"
+      55 um Visium (v1, CytAssist) files:
+        shapes["<lib>_spots"]               spot circles (radius = spot diameter / 2)
+        tables["spots"]                     instance_key "barcode"
     Tables annotate their shapes element (region_key "region"); obs column
     names are sanitized for SpatialData, with the originals in
     uns["cloupe_column_names"]. Everything is in the "global" coordinate
@@ -337,6 +356,10 @@ def cloupe_to_spatialdata(cloupe_path, library_id=None, include_image=True, vers
         if missing:
             warnings.warn(f"{missing} cell(s) have no polygon in the file; they are in the "
                           "table but not in the shapes element")
+    elif data.has_spatial and data.format_info.get("layout") == "visium_spots":
+        table_name = "spots"
+        region = f"{lib}_spots"
+        shapes[region] = spot_circle_shapes(data, data.barcodes)
     elif data.has_spatial:
         bin_um = data.scalefactors.get("bin_size_um")
         table_name = f"square_{int(round(bin_um)):03d}um" if bin_um else "bins"

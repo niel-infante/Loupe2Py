@@ -184,7 +184,7 @@
     }
    }
   },
-  "concordance_s": 35.5,
+  "concordance_s": 31.3,
   "registration": {
    "official_hires_size": [
     6000,
@@ -392,7 +392,7 @@
     }
    }
   },
-  "concordance_s": 7.5,
+  "concordance_s": 7.1,
   "registration": {
    "official_hires_size": [
     4456,
@@ -610,7 +610,7 @@
     }
    }
   },
-  "concordance_s": 1.5,
+  "concordance_s": 1.6,
   "registration": {
    "official_hires_size": [
     6000,
@@ -1038,7 +1038,7 @@
     }
    }
   },
-  "concordance_s": 18.3,
+  "concordance_s": 18.7,
   "registration": {
    "official_hires_size": [
     6000,
@@ -1152,7 +1152,7 @@
      "4.1.0"
     ]
    },
-   "version_guard": "refused",
+   "version_guard": "accepted",
    "barcode_style": {
     "spot_16mer": 2000
    },
@@ -1191,10 +1191,13 @@
    "spot_barcodes": 2000,
    "sampled": 2000
   },
-  "refused_by": [
-   "format version",
-   "55 \u00b5m layout"
-  ],
+  "spot_slide": {
+   "type": "v1",
+   "chemistry": "Spatial 3' v1",
+   "grid_built_from": "V1_Adult_Mouse_Brain",
+   "held_out": false
+  },
+  "refused_by": [],
   "concordance": {
    "cloupe": "V1_Adult_Mouse_Brain_cloupe.cloupe",
    "official_files": {
@@ -1204,10 +1207,7 @@
     "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/analysis/umap/2_components/projection.csv",
     "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/V1_Adult_Mouse_Brain/official/analysis/clustering"
    },
-   "format_warnings": [
-    "container format version '4.1.0' has not been validated (tested: ['8.0.0', '9.0.0'])",
-    "matrix format version '3.0.0' has not been validated (tested: ['6.2.0', '6.3.0'])"
-   ],
+   "format_warnings": [],
    "layout": "visium_spots",
    "feature_types_cloupe": {
     "Gene Expression": 32285
@@ -1254,11 +1254,11 @@
     "nan_positions": 0
    },
    "array": {
-    "row_exact_frac": 0.0003700962250185048,
-    "col_exact_frac": 0.0,
-    "max_abs_row": 73,
-    "max_abs_col": 107,
-    "cloupe_all_zero": true
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
    },
    "spot_diameter": {
     "cloupe": 89.44395653112628,
@@ -1327,7 +1327,7 @@
     }
    }
   },
-  "concordance_s": 1.9,
+  "concordance_s": 2.0,
   "registration": {
    "official_hires_size": [
     1921,
@@ -1350,15 +1350,16 @@
    "max_offset_um": 0.30432096570834477
   },
   "summary": {
-   "status": "refused (format version, 55 \u00b5m layout)",
+   "status": "validated",
    "evidence": [
     "barcodes identical (2,702)",
     "matrix 0 of 87,234,070 entries differ",
     "positions max |\u0394| 0 px",
-    "array indices not set (0)",
+    "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 5e-07",
-    "image offset 0.4 px (r = 0.996)"
+    "image offset 0.4 px (r = 0.996)",
+    "grid from the v1 slide table (built from this sample)"
    ]
   }
  },
@@ -1378,7 +1379,7 @@
      "4.1.0"
     ]
    },
-   "version_guard": "refused",
+   "version_guard": "accepted",
    "barcode_style": {
     "spot_16mer": 2000
    },
@@ -1417,10 +1418,13 @@
    "spot_barcodes": 2000,
    "sampled": 2000
   },
-  "refused_by": [
-   "format version",
-   "55 \u00b5m layout"
-  ],
+  "spot_slide": {
+   "type": "v1",
+   "chemistry": "Spatial 3' v1",
+   "grid_built_from": "V1_Adult_Mouse_Brain",
+   "held_out": true
+  },
+  "refused_by": [],
   "concordance": {
    "cloupe": "Visium_FFPE_Mouse_Brain_IF_cloupe.cloupe",
    "official_files": {
@@ -1430,10 +1434,7 @@
     "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/analysis/umap/2_components/projection.csv",
     "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_FFPE_Mouse_Brain_IF/official/analysis/clustering"
    },
-   "format_warnings": [
-    "container format version '5.1.0' has not been validated (tested: ['8.0.0', '9.0.0'])",
-    "matrix format version '3.0.0' has not been validated (tested: ['6.2.0', '6.3.0'])"
-   ],
+   "format_warnings": [],
    "layout": "visium_spots",
    "feature_types_cloupe": {
     "Gene Expression": 19465
@@ -1480,11 +1481,11 @@
     "nan_positions": 0
    },
    "array": {
-    "row_exact_frac": 0.0,
-    "col_exact_frac": 0.0,
-    "max_abs_row": 77,
-    "max_abs_col": 127,
-    "cloupe_all_zero": true
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
    },
    "spot_diameter": {
     "cloupe": 188.51585,
@@ -1553,7 +1554,7 @@
     }
    }
   },
-  "concordance_s": 1.5,
+  "concordance_s": 1.7,
   "registration": {
    "official_hires_size": [
     1885,
@@ -1576,15 +1577,16 @@
    "max_offset_um": 0.6833024265039338
   },
   "summary": {
-   "status": "refused (format version, 55 \u00b5m layout)",
+   "status": "validated",
    "evidence": [
     "barcodes identical (2,438)",
     "matrix 0 of 47,455,670 entries differ",
     "positions max |\u0394| 0 px",
-    "array indices not set (0)",
+    "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 5e-07",
-    "image offset 2.0 px (r = 0.983)"
+    "image offset 2.0 px (r = 0.983)",
+    "grid from the v1 slide table (held-out sample)"
    ]
   }
  },
@@ -1604,7 +1606,7 @@
      "4.1.0"
     ]
    },
-   "version_guard": "refused",
+   "version_guard": "accepted",
    "barcode_style": {
     "spot_16mer": 2000
    },
@@ -1643,10 +1645,13 @@
    "spot_barcodes": 2000,
    "sampled": 2000
   },
-  "refused_by": [
-   "format version",
-   "55 \u00b5m layout"
-  ],
+  "spot_slide": {
+   "type": "v4",
+   "chemistry": "Visium V4 Slide",
+   "grid_built_from": "CytAssist_FFPE_Human_Breast_Cancer",
+   "held_out": false
+  },
+  "refused_by": [],
   "concordance": {
    "cloupe": "CytAssist_FFPE_Human_Breast_Cancer_cloupe.cloupe",
    "official_files": {
@@ -1656,9 +1661,7 @@
     "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/analysis/umap/gene_expression_2_components/projection.csv",
     "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Human_Breast_Cancer/official/analysis/clustering"
    },
-   "format_warnings": [
-    "container format version '6.2.0' has not been validated (tested: ['8.0.0', '9.0.0'])"
-   ],
+   "format_warnings": [],
    "layout": "visium_spots",
    "feature_types_cloupe": {
     "Gene Expression": 18085
@@ -1705,11 +1708,11 @@
     "nan_positions": 0
    },
    "array": {
-    "row_exact_frac": 0.01282051282051282,
-    "col_exact_frac": 0.0078125,
-    "max_abs_row": 77,
-    "max_abs_col": 127,
-    "cloupe_all_zero": true
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
    },
    "spot_diameter": {
     "cloupe": 127.8358082731091,
@@ -1778,7 +1781,7 @@
     }
    }
   },
-  "concordance_s": 3.2,
+  "concordance_s": 3.1,
   "registration": {
    "official_hires_size": [
     1809,
@@ -1801,15 +1804,16 @@
    "max_offset_um": 1.1965595839179441
   },
   "summary": {
-   "status": "refused (format version, 55 \u00b5m layout)",
+   "status": "validated",
    "evidence": [
     "barcodes identical (4,992)",
     "matrix 0 of 90,280,320 entries differ",
     "positions max |\u0394| 0 px",
-    "array indices not set (0)",
+    "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 2.4 px (r = 0.987)"
+    "image offset 2.4 px (r = 0.987)",
+    "grid from the v4 slide table (built from this sample)"
    ]
   }
  },
@@ -1829,7 +1833,7 @@
      "4.1.0"
     ]
    },
-   "version_guard": "refused",
+   "version_guard": "accepted",
    "barcode_style": {
     "spot_16mer": 2000
    },
@@ -1879,10 +1883,13 @@
    "spot_barcodes": 2000,
    "sampled": 2000
   },
-  "refused_by": [
-   "format version",
-   "55 \u00b5m layout"
-  ],
+  "spot_slide": {
+   "type": "v4",
+   "chemistry": "Visium V4 Slide",
+   "grid_built_from": "CytAssist_FFPE_Human_Breast_Cancer",
+   "held_out": true
+  },
+  "refused_by": [],
   "concordance": {
    "cloupe": "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer_cloupe.cloupe",
    "official_files": {
@@ -1892,9 +1899,7 @@
     "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/analysis/umap/gene_expression_2_components/projection.csv",
     "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official/analysis/clustering"
    },
-   "format_warnings": [
-    "container format version '6.5.0' has not been validated (tested: ['8.0.0', '9.0.0'])"
-   ],
+   "format_warnings": [],
    "layout": "visium_spots",
    "feature_types_cloupe": {
     "Antibody Capture": 35,
@@ -1948,11 +1953,11 @@
     "nan_positions": 0
    },
    "array": {
-    "row_exact_frac": 0.000959462700887503,
-    "col_exact_frac": 0.0,
-    "max_abs_row": 77,
-    "max_abs_col": 127,
-    "cloupe_all_zero": true
+    "row_exact_frac": 1.0,
+    "col_exact_frac": 1.0,
+    "max_abs_row": 0,
+    "max_abs_col": 0,
+    "cloupe_all_zero": false
    },
    "spot_diameter": {
     "cloupe": 215.82796322111085,
@@ -2071,7 +2076,7 @@
     }
    }
   },
-  "concordance_s": 2.6,
+  "concordance_s": 2.5,
   "registration": {
    "official_hires_size": [
     2000,
@@ -2094,15 +2099,16 @@
    "max_offset_um": 0.3496700249896642
   },
   "summary": {
-   "status": "refused (format version, 55 \u00b5m layout)",
+   "status": "validated",
    "evidence": [
     "barcodes identical (4,169)",
     "matrix 0 of 75,542,280 entries differ",
     "positions max |\u0394| 0 px",
-    "array indices not set (0)",
+    "array indices exact",
     "clusterings 20/20 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 1.2 px (r = 0.996)"
+    "image offset 1.2 px (r = 0.996)",
+    "grid from the v4 slide table (held-out sample)"
    ]
   }
  }

@@ -60,6 +60,12 @@ ENTRIES = [
 ]
 
 
+def key_sample(rel):
+    """The 10x sample name in a phase4/<sample>/... path."""
+    parts = rel.split("/")
+    return parts[1] if parts[0] == "phase4" and len(parts) > 1 else None
+
+
 def run_one(entry):
     import concordance_check
     import registration_check
@@ -74,14 +80,21 @@ def run_one(entry):
                                       "n_tile_sets", "spatial_images", "clusterings", "user_celltracks")}
     r["survey"]["tile_modes"] = sorted({(t.get("sample_tile") or {}).get("mode") for t in sv["tile_sets"]} - {None})
     from cloupe_extract._vendor.cloupe import Cloupe
-    from cloupe_extract.extract import _LAYOUT_REFUSALS, detect_layout
-    layout, details = detect_layout(Cloupe(path, load_csr=False))
+    from cloupe_extract.extract import _LAYOUT_REFUSALS, detect_layout, identify_spot_slide, spot_grids
+    cl = Cloupe(path, load_csr=False)
+    layout, details = detect_layout(cl)
     r["layout"] = {"layout": layout, **details}
+    slide = identify_spot_slide(cl.matrices[0]["Barcodes"]) if layout == "visium_spots" else None
+    if slide:
+        m = spot_grids()[slide]["meta"]
+        r["spot_slide"] = {"type": slide, "chemistry": m["chemistry_description"],
+                           "grid_built_from": m["source_dataset"],
+                           "held_out": key_sample(rel) != m["source_dataset"]}
     refused = []
     if sv["version_guard"] != "accepted":
         refused.append("format version")
-    if layout in _LAYOUT_REFUSALS:
-        refused.append({"visium_spots": "55 µm layout", "multi_library": "multi-library"}.get(layout, layout))
+    if layout in _LAYOUT_REFUSALS and not slide:
+        refused.append({"visium_spots": "55 µm, unknown slide type", "multi_library": "multi-library"}.get(layout, layout))
     r["refused_by"] = refused
     if off:
         t0 = time.time()
@@ -144,6 +157,10 @@ def summarize(r):
         reg = r.get("registration")
         if isinstance(reg, dict):
             ev.append(f"image offset {reg['max_offset_px']:.1f} px (r = {reg['pearson_r']:.3f})")
+        if r.get("spot_slide"):
+            ss = r["spot_slide"]
+            ev.append(f"grid from the {ss['type']} slide table" + (" (held-out sample)" if ss["held_out"]
+                                                                   else " (built from this sample)"))
         exact = (isinstance(b, dict) and b.get("set_equal") and isinstance(m, dict)
                  and m["differing_entries"] == 0
                  and (not isinstance(p, dict) or max(p["max_abs_dx_px"], p["max_abs_dy_px"]) == 0)
@@ -188,9 +205,12 @@ def main(argv):
           "same run (measured with the checks off, so refused files are characterised too).", "",
           "| " + " | ".join(hdr) + " |", "|" + "---|" * len(hdr)]
     md += ["| " + " | ".join(x) + " |" for x in rows]
-    md += ["", "Refused files are read only with `version_check=False, layout_check=False`. For 55 µm "
-           "spots the barcodes do not encode the grid, so `array_row`/`array_col` are left unset "
-           "rather than guessed. Image offset: max phase-correlation offset against "
+    md += ["", "Concordance is measured with both checks off, so a refused file would still be "
+           "characterised. 55 µm spot barcodes do not encode their grid position, but each slide type "
+           "has one fixed barcode → grid layout. cloupe_extract reads it from a table built from ONE "
+           "public sample of that type (Visium v1: V1_Adult_Mouse_Brain; CytAssist V4: "
+           "CytAssist_FFPE_Human_Breast_Cancer); the other sample of each type is held out and "
+           "validates the table. Image offset: max phase-correlation offset against "
            "`tissue_hires_image.png` (3 × 3 patches), with the global Pearson r."]
     with open(os.path.join(C.RESULTS, "tableS1.md"), "w") as f:
         f.write("\n".join(md) + "\n")

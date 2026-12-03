@@ -1,8 +1,15 @@
 # Standard Visium (55 µm spots): v1 and CytAssist support
 
-Scoped 2026-11-27, updated 2026-11-30 and 2026-12-03. **Status: scoped, ready to implement:
-the missing grid indices can be recovered exactly from a per-slide-type barcode table built from
-public data (see "Measured 2026-12-03"). ~2 days.** May land before the 2027-01-04 resubmission, may not; logged here so it isn't
+Scoped 2026-11-27, updated 2026-11-30. **Status: DONE 2026-12-03 for Visium v1 and CytAssist 6.5
+mm (V4) slides**, by approach A below.
+- **Results:** all four public samples are exact, grid included, and both held-out samples pass.
+  `cloupe_to_anndata()` matches squidpy's `read.visium()` (positions, grid, spot size, hexagonal
+  neighbour graph); `cloupe_to_seurat()` matches `Load10X_Spatial()`; `cloupe_to_spatialdata()` spot
+  circles match `spatialdata_io.visium()`.
+- **Fix found on the way:** Loupe2R had been building bins and spots as `VisiumV1` with no spot
+  radius, so 55 µm spots plotted almost invisibly. It now builds a `VisiumV2` the way Seurat does.
+- **Still future work:** other slide types, such as 11 mm CytAssist slides, which need one public
+  dataset each (rerun `cloupe_extract/tools/build_spot_grids.py`); unknown types stay refused. May land before the 2027-01-04 resubmission, may not; logged here so it isn't
 lost either way.
 
 Reviewer 2 (#6) asked whether 55 µm Visium v1/CytAssist files work. The revision's decision

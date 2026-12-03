@@ -2,6 +2,14 @@
 
 Work for the JBT manuscript revision; see `../improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Standard Visium (55 µm spots) supported (roadmap Phase 4 follow-up, 2026-12-03)
+
+- **55 µm v1 and CytAssist 6.5 mm (V4) files now read by default, grid indices included.** Standard barcodes don't encode the spot grid, but each slide type has one fixed barcode → (array_row, array_col) layout. On the public samples, two v1 slides agree on all 4,992 spots, as do two V4 slides, and the two types share no barcode.
+  - **The tables:** new `data/visium_spot_grid_{v1,v4}.tsv.gz` (80 KB total) list every spot of each type. Each is built by `tools/build_spot_grids.py` from ONE public Space Ranger `tissue_positions` file (CC BY 4.0; provenance in `data/visium_spot_grids.json`), and the other sample of the type is held out to validate it.
+  - **Reading:** `identify_spot_slide()` assigns a slide type only if every barcode is on it, and `format_info["spot_slide"]` records it. Spot files from other slide types are still refused (`UnsupportedLayoutError`), and `layout_check=False` reads them with the grid left at 0.
+  - **Validated:** all four public 55 µm samples (Space Ranger 1.1.0–2.1.0) are now exact against Space Ranger on everything, including the grid. Their format versions (container 4.1.0/5.1.0/6.2.0/6.5.0, matrix 3.0.0) were added to the tested set.
+- `bin_size_um` is `None` for spots: they are not bins, and Space Ranger records no bin size for them.
+
 ## Found while building the paper's tables (roadmap Phase 5)
 
 - **Downsampled images were stretched by up to one pyramid level pixel.** A Deep Zoom level is ceil(native / 2^k) pixels wide, so its last pixel covers only part of 2^k native pixels, and a region is rounded outward to whole level pixels. `stitch_tiles()` resized that whole canvas to the target, which stretched those fractions across the image: up to 8.9 native px at the far edge of a public CytAssist image at Space Ranger's hires scale. Cropped regions could also shift by up to 2^k − 1 native px. It now resizes exactly the region's extent in the level's grid (PIL `resize(box=)`); new tests place a feature near the far edge and inside an off-grid region. Native-resolution reads were never affected: the native image is pixel-identical to the source image given to Space Ranger (0 of 3.67 billion pixels differ on CRC, 0 of 1.44 billion on Kidney). Some files' coarser levels depart from exact halving by up to about one level pixel themselves (CRC, the 11 mm file; Kidney and Mouse Ovary are exact), so a downsampled image can stay that far off. That is less than one output pixel.

@@ -12,7 +12,7 @@
 | 1 — Core correctness fixes | **DONE** 2026-11-27 (results below; both front ends checked end to end on Kidney) |
 | 2 — Remove text intermediates | **DONE** 2026-11-27 (results below; 664 s → 33 s in R, 0 differing matrix entries) |
 | 3 — Segmentation geometry | **DONE** 2026-11-27 (results below; polygons identical to official, matches spatialdata-io exactly) |
-| 4 — Data-type coverage | **Code DONE** 2026-11-30 (support matrix measured; 11 mm stress test fixed: needless count-matrix copies removed). Open decisions: 55 µm policy, Xenium/LoupeR test file |
+| 4 — Data-type coverage | **Code DONE** 2026-11-30 (support matrix measured; 11 mm stress test fixed: needless count-matrix copies removed). 55 µm Visium **supported** 2026-12-03 (v1 and CytAssist 6.5 mm slides; exact incl. grid, validated on held-out samples). Open decision: Xenium/LoupeR test file |
 | 5 — Reproduction package and validation numbers | **DONE** 2026-12-03 (user annotations added as Table 1b). `paper/run_all.sh` regenerates everything from a verified download; reader-facing checks in `papers/Loupe2R/supplement/` |
 | 6 — Release | Not started |
 | 7 — Manuscript and response letter | Not started |
@@ -78,7 +78,7 @@ holds. Most of their points are correct, and several are confirmed directly in t
 | ID | Decision | Status |
 |---|---|---|
 | D1 | Geometry scope | **Resolved:** implement both: `cloupe_to_spatialdata()` (Python) and Seurat FOV/Segmentation (R) |
-| D2 | Data-type scope | **Resolved:** test everything; publish a support matrix; refuse unsupported layouts explicitly; narrow the title to Visium HD unless 55 µm passes full validation. Log 55 µm support as an improvement (may land by Jan 4, may not) |
+| D2 | Data-type scope | **Resolved:** test everything; publish a support matrix; refuse unsupported layouts explicitly; narrow the title to Visium HD unless 55 µm passes full validation. **Update 2026-12-03:** 55 µm v1 and CytAssist 6.5 mm files now pass full validation (Table S1), so the title need not narrow; the user decides the wording at Phase 7 |
 | D3 | Where the reproduction scripts live | Default: `Loupe2Py/paper/`, so they are versioned with the tagged core |
 | D4 | Release channel | Default: GitHub tags, releases and Zenodo DOIs. PyPI is optional; decide at Phase 6 because it is outward-facing |
 

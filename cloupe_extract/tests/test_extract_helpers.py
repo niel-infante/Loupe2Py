@@ -1552,33 +1552,69 @@ def test_detect_layout(barcodes, projections, cellsegs, expected):
     assert detect_layout(_layout_fake(barcodes, projections, cellsegs))[0] == expected
 
 
-def test_read_cloupe_refuses_multi_library_and_55um_spot_files(monkeypatch, tmp_path):
-    for barcodes, match in [(["AAACAAGTATCTCCCA-1", "AAACAAGTATCTCCCA-2", "AAACACCAATAACTGC-1"], "aggr"),
-                            (["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1", "AAACAGAGCGACTCCT-1"], "55 um")]:
-        factory = _make_fake_full_cloupe(tmp_path)
+# 16-mers on no known slide type (the 55 um refusal), and real Visium v1 slide
+# barcodes (recognised from the v1 grid table).
+_UNKNOWN_SPOTS = ["ACGTACGTACGTACGT-1", "TTTTCCCCGGGGAAAA-1", "GATTACAGATTACAGA-1"]
+_V1_SPOTS = ["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1", "AAACAGAGCGACTCCT-1"]
 
-        def patched(path, load_csr=True, _f=factory, _b=barcodes):
-            cl = _f(path, load_csr)
-            cl.matrices[0]["Barcodes"] = _b
-            return cl
-        monkeypatch.setattr(extract_module, "Cloupe", patched)
+
+def _patch_barcodes(monkeypatch, tmp_path, barcodes):
+    factory = _make_fake_full_cloupe(tmp_path)
+
+    def patched(path, load_csr=True, _f=factory, _b=barcodes):
+        cl = _f(path, load_csr)
+        cl.matrices[0]["Barcodes"] = _b
+        return cl
+    monkeypatch.setattr(extract_module, "Cloupe", patched)
+
+
+def test_read_cloupe_refuses_multi_library_and_unknown_55um_slides(monkeypatch, tmp_path):
+    for barcodes, match in [(["AAACAAGTATCTCCCA-1", "AAACAAGTATCTCCCA-2", "AAACACCAATAACTGC-1"], "aggr"),
+                            (_UNKNOWN_SPOTS, "not on a slide type")]:
+        _patch_barcodes(monkeypatch, tmp_path, barcodes)
         with pytest.raises(UnsupportedLayoutError, match=match):
             read_cloupe("fake.cloupe", include_image=False, verbose=False)
 
 
-def test_read_cloupe_layout_check_false_reads_55um_with_unset_array_positions(monkeypatch, tmp_path):
-    factory = _make_fake_full_cloupe(tmp_path)
-    spots = ["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1", "AAACAGAGCGACTCCT-1"]
-
-    def patched(path, load_csr=True):
-        cl = factory(path, load_csr)
-        cl.matrices[0]["Barcodes"] = spots
-        return cl
-    monkeypatch.setattr(extract_module, "Cloupe", patched)
+def test_read_cloupe_layout_check_false_reads_unknown_55um_with_unset_array_positions(monkeypatch, tmp_path):
+    _patch_barcodes(monkeypatch, tmp_path, _UNKNOWN_SPOTS)
     d = read_cloupe("fake.cloupe", include_image=False, layout_check=False, verbose=False)
-    assert d.format_info["layout"] == "visium_spots"
+    assert d.format_info["layout"] == "visium_spots" and "spot_slide" not in d.format_info
     assert d.array_row.tolist() == [0, 0, 0] and d.array_col.tolist() == [0, 0, 0]
     assert d.counts.shape == (3, 3)
+
+
+def test_read_cloupe_reads_55um_v1_spots_with_grid_from_the_slide_table(monkeypatch, tmp_path):
+    _patch_barcodes(monkeypatch, tmp_path, _V1_SPOTS)
+    d = read_cloupe("fake.cloupe", include_image=False, verbose=False)      # default checks
+    assert d.format_info["spot_slide"]["type"] == "v1"
+    # Grid positions of these barcodes on every Visium v1 slide (public
+    # V1_Adult_Mouse_Brain and Visium_FFPE_Mouse_Brain_IF tissue_positions).
+    assert d.array_row.tolist() == [50, 59, 14] and d.array_col.tolist() == [102, 19, 94]
+    assert d.scalefactors["bin_size_um"] is None                           # spots are not bins
+
+
+def test_spot_grid_tables_are_complete_hexagonal_grids():
+    from cloupe_extract.extract import spot_grids
+    g = spot_grids()
+    assert set(g) == {"v1", "v4"}
+    for slide, t in g.items():
+        pos = list(t["grid"].values())
+        assert len(t["grid"]) == 4992 == len(set(pos))                      # 78 x 64 spots, no duplicates
+        assert {r for r, _ in pos} == set(range(78)) and {c for _, c in pos} == set(range(128))
+        assert all((r + c) % 2 == 0 for r, c in pos)                         # hexagonal: alternate columns per row
+        assert t["meta"]["n_spots"] == 4992 and t["meta"]["held_out_for_validation"]
+    assert not set(g["v1"]["grid"]) & set(g["v4"]["grid"])                   # slide types share no barcode
+
+
+def test_identify_spot_slide_needs_every_barcode_on_one_slide_type():
+    from cloupe_extract.extract import identify_spot_slide, spot_grids
+    v4 = list(spot_grids()["v4"]["grid"])[:3]
+    assert identify_spot_slide(_V1_SPOTS) == "v1"
+    assert identify_spot_slide([b + "-1" for b in v4]) == "v4"
+    assert identify_spot_slide(_V1_SPOTS + [v4[0] + "-1"]) is None          # mixed: never by majority
+    assert identify_spot_slide(_UNKNOWN_SPOTS) is None
+    assert identify_spot_slide([]) is None
 
 
 # ---------------------------------------------------------------------------

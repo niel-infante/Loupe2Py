@@ -132,7 +132,7 @@ scalefactor_metrics <- function(srt, sf_json, slice = "slice1") {
   img <- srt[[slice]]
   if (methods::is(img, "VisiumV2") || methods::is(img, "VisiumV1")) {
     s <- img@scale.factors
-    spot_full <- s$spot / s$hires
+    spot_full <- s$spot             # Seurat's convention: the full-resolution diameter
     if (!is.null(off$spot_diameter_fullres))
       out$spot_diameter_fullres <- list(cloupe = spot_full, official = off$spot_diameter_fullres,
                                         rel_diff = abs(spot_full - off$spot_diameter_fullres) /

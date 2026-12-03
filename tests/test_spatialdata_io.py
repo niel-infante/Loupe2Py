@@ -202,3 +202,17 @@ def test_multichannel_fluorescence_image_has_one_channel_per_stain(tmp_path):
     assert list(img.coords["c"].values) == ["DAPI", "DAPI_2"]       # names kept unique
     v = img.values
     assert v.shape == (2, 30, 40) and (v[0] == 40).all() and (v[1] == 200).all()
+
+
+def test_55um_spots_are_circles_of_the_spot_diameter():
+    # Standard Visium spots are round, on a hexagonal grid: circles, as
+    # spatialdata-io's visium() reader makes them -- not the square bin outlines.
+    import types
+    from loupe2py.spatialdata_io import spot_circle_shapes
+    d = types.SimpleNamespace(pxl_col=np.array([100.0, 200.0]), pxl_row=np.array([50.0, 60.0]),
+                              scalefactors={"spot_diameter_fullres": 89.44})
+    gdf = spot_circle_shapes(d, ["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1"])
+    assert list(gdf.index) == ["AAACAAGTATCTCCCA-1", "AAACACCAATAACTGC-1"]
+    assert (gdf.geometry.geom_type == "Point").all()
+    assert gdf.geometry.x.tolist() == [100.0, 200.0] and gdf.geometry.y.tolist() == [50.0, 60.0]
+    assert np.allclose(gdf["radius"], 89.44 / 2)

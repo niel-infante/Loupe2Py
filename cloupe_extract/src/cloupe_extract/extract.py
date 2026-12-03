@@ -58,6 +58,7 @@ Seurat, AnnData, or any other downstream object model.
 """
 
 import csv
+import functools
 import gzip
 import io
 import json
@@ -106,9 +107,11 @@ from .model import CellBoundaries, CloupeData, Labels
 # output concordance is. SpaceRanger versions actually validated so far:
 # 3.0.0, 4.0.1, 4.1.0 (see each package's CLAUDE.md for what was checked).
 _TESTED_VERSIONS = {
-    "container": {"9.0.0", "8.0.0"},
+    # 9.0.0/8.0.0: Visium HD (Space Ranger 3.1.2-4.1.0). 4.1.0/5.1.0/6.2.0/6.5.0:
+    # 55 um Visium v1 and CytAssist (Space Ranger 1.1.0, 1.3.0, 2.0.0, 2.1.0).
+    "container": {"9.0.0", "8.0.0", "6.5.0", "6.2.0", "5.1.0", "4.1.0"},
     "run": {"3.0.0"},
-    "matrix": {"6.3.0", "6.2.0"},
+    "matrix": {"6.3.0", "6.2.0", "3.0.0"},
     "projection": {"4.1.0"},
 }
 
@@ -1281,16 +1284,64 @@ _LAYOUT_REFUSALS = {
         "supported yet (see improvements/aggr-support.md in the Loupe2Py repository). "
         "spaceranger aggr itself does not support Visium HD."
     ),
+    # Only for 55 um files on a slide type without a grid table (see spot_grids()).
     "visium_spots": (
-        "{name} is standard 55 um Visium (spot barcodes, not Visium HD). On public Visium "
-        "v1 and CytAssist samples (Space Ranger 1.1.0-2.1.0) the counts, pixel positions, "
-        "spot diameter, UMAP and clusterings read from such files match Space Ranger's "
-        "output exactly, but array_row/array_col (the spot grid indices) do not: standard "
-        "Visium barcodes do not encode them. Not supported yet (see "
-        "improvements/standard-visium-55um.md in the Loupe2Py repository); pass "
-        "layout_check=False to read it anyway, with array_row/array_col left unset (0)."
+        "{name} is standard 55 um Visium (spot barcodes), but its barcodes are not on a "
+        "slide type cloupe_extract has a grid table for ({known}). Its spots' grid indices "
+        "(array_row/array_col) cannot be recovered: standard Visium barcodes do not encode "
+        "them. Everything else would read correctly; pass layout_check=False to read it "
+        "anyway, with array_row/array_col left unset (0). To add the slide type, see "
+        "improvements/standard-visium-55um.md in the Loupe2Py repository."
     ),
 }
+
+
+# ---------------------------------------------------------------------------
+# 55 um Visium spot grids
+# ---------------------------------------------------------------------------
+# Standard Visium barcodes (16-mers) carry no grid position, but each slide
+# type has one fixed barcode -> (array_row, array_col) layout, the same on every
+# slide of that type (all 4,992 spots agree between two public samples of each
+# type; types share no barcode). The tables in data/ list every spot of each
+# type, built from one public Space Ranger tissue_positions file per type
+# (tools/build_spot_grids.py; provenance in data/visium_spot_grids.json).
+
+_SPOT_GRID_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+@functools.lru_cache(maxsize=1)
+def spot_grids():
+    """{slide type: {"meta": provenance dict, "grid": {barcode16: (row, col)}}}."""
+    with open(os.path.join(_SPOT_GRID_DIR, "visium_spot_grids.json")) as f:
+        meta = json.load(f)
+    out = {}
+    for slide, m in meta.items():
+        grid = {}
+        with gzip.open(os.path.join(_SPOT_GRID_DIR, m["file"]), "rt") as f:
+            next(f)
+            for line in f:
+                b, r, c = line.rstrip("\n").split("\t")
+                grid[b] = (int(r), int(c))
+        out[slide] = {"meta": m, "grid": grid}
+    return out
+
+
+def identify_spot_slide(barcodes):
+    """The slide type whose grid table holds every barcode (its 16-mer, the part
+    before "-"), or None. A file is assigned a slide type only if all of its
+    barcodes are on it -- never by majority."""
+    keys = [bc.split("-", 1)[0] for bc in barcodes]
+    for slide, g in spot_grids().items():
+        if keys and all(k in g["grid"] for k in keys):
+            return slide
+    return None
+
+
+def spot_grid_positions(barcodes, slide):
+    """(array_row, array_col) int32 arrays for spot barcodes on `slide`."""
+    grid = spot_grids()[slide]["grid"]
+    rc = np.array([grid[bc.split("-", 1)[0]] for bc in barcodes], dtype=np.int32).reshape(-1, 2)
+    return rc[:, 0].copy(), rc[:, 1].copy()
 
 
 # ---------------------------------------------------------------------------
@@ -1751,8 +1802,16 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
 
     layout, layout_details = detect_layout(light)
     fmt_info["layout"] = layout
-    if layout in _LAYOUT_REFUSALS:
-        msg = _LAYOUT_REFUSALS[layout].format(name=name, **layout_details)
+    spot_slide = None
+    if layout == "visium_spots":
+        spot_slide = identify_spot_slide(light.matrices[0]["Barcodes"])
+        if spot_slide is not None:
+            m = spot_grids()[spot_slide]["meta"]
+            fmt_info["spot_slide"] = {"type": spot_slide, "chemistry": m["chemistry_description"],
+                                      "grid_source": m["source_dataset"]}
+    if layout in _LAYOUT_REFUSALS and not (layout == "visium_spots" and spot_slide):
+        known = ", ".join(f"{k}: {g['meta']['chemistry_description']}" for k, g in spot_grids().items())
+        msg = _LAYOUT_REFUSALS[layout].format(name=name, known=known, **layout_details)
         if layout_check:
             raise UnsupportedLayoutError(msg)
         print(f"[cloupe] WARNING (layout_check=False): {msg}", flush=True)
@@ -1854,11 +1913,15 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     # spots the third Spatial coordinate is the spot diameter, not a grid
     # pitch, and rounding gives wrong indices -- leave them unset (0).
     grid_px = bin_px if layout != "visium_spots" else None
-    arr = [parse_array_position(bc, pr, pc, grid_px)
-           for bc, pr, pc in zip(barcodes, pxl_row.tolist(), pxl_col.tolist())]
-    array_row = np.fromiter((a[0] for a in arr), dtype=np.int32, count=n_barcodes)
-    array_col = np.fromiter((a[1] for a in arr), dtype=np.int32, count=n_barcodes)
-    del arr
+    if spot_slide is not None:
+        # 55 um spots on a known slide type: the slide's own barcode -> grid table.
+        array_row, array_col = spot_grid_positions(barcodes, spot_slide)
+    else:
+        arr = [parse_array_position(bc, pr, pc, grid_px)
+               for bc, pr, pc in zip(barcodes, pxl_row.tolist(), pxl_col.tolist())]
+        array_row = np.fromiter((a[0] for a in arr), dtype=np.int32, count=n_barcodes)
+        array_col = np.fromiter((a[1] for a in arr), dtype=np.int32, count=n_barcodes)
+        del arr
     prog.done("" if has_spatial else ": none in this file")
 
     # Tissue image. Stitched (and, by default, downsampled) before the scale
@@ -1892,7 +1955,8 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         "fiducial_diameter_fullres": spot_diam,
         "spot_diameter_fullres": spot_diam,
         "microns_per_pixel": mpp,
-        "bin_size_um": _bin_size_um(barcodes, mpp, bin_px),
+        # 55 um spots are not bins (Space Ranger writes no bin_size_um for them).
+        "bin_size_um": None if layout == "visium_spots" else _bin_size_um(barcodes, mpp, bin_px),
     }
     if img_dims:
         sf["image_width_px"] = img_dims[0]

@@ -1,7 +1,9 @@
 # Import Loupe Browser filters and gene lists
 
 Scoped 2026-12-03 from the Loupe Browser 9.1.0-annotated Mouse Ovary file (paper Table 1b,
-`<data>/annotated/Messy.cloupe`). **Status: scoped; not started.**
+`<data>/annotated/Messy.cloupe`). **Status: future work, after the revision** (decided
+2026-12-03): importing gene lists, importing filter rules as text, and evaluating filters
+to a per-cell TRUE/FALSE are all deferred; the paper says these sections are stored but not imported.
 
 Loupe Browser saves more than cell tracks into a `.cloupe`. Saving the annotated file added
 three sections to `next_index_block`, next to `CellTracks`:
@@ -76,5 +78,5 @@ few lines of code.
 
 ## Trigger
 
-User request, or after the revision. Level 1 and gene lists are cheap enough to fold into the
-revision if wanted.
+After the revision, or a user request. Gene lists first need a saved non-empty list (to see how
+genes are stored); filter evaluation needs ground-truth groups for a range of filters.

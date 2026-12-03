@@ -157,6 +157,9 @@ def anndata_from_cloupe_data(data, library_id):
     }
     if data.scalefactors.get("bin_size_um") is not None:
         adata.uns["bin_size_um"] = data.scalefactors["bin_size_um"]
+    # 55 um Visium: which slide type's barcode -> grid table gave array_row/col.
+    if fmt_info.get("spot_slide"):
+        adata.uns["cloupe_spot_slide"] = dict(fmt_info["spot_slide"])
 
     # ---- Non-spatial embeddings (UMAP, ...) -> obsm['X_<name>'] ----
     for name, coords in data.embeddings.items():
@@ -247,9 +250,10 @@ def cloupe_to_anndata(
     layout_check : bool
         If True (default), raise cloupe_extract.UnsupportedLayoutError for
         data layouts not handled correctly yet: several libraries in one
-        file (spaceranger aggr) and standard 55 um Visium spots (whose grid
-        indices array_row/array_col can't be recovered). False reads them
-        anyway, at your own risk; the error message says what is wrong.
+        file (spaceranger aggr), and standard 55 um Visium spots on a slide
+        type without a grid table (array_row/array_col can't be recovered;
+        Visium v1 and CytAssist 6.5 mm slides are supported). False reads
+        them anyway, at your own risk; the error message says what is wrong.
 
     Returns
     -------
