@@ -451,6 +451,17 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
    instructions to the tag.
 4. Add `CITATION.cff` (BaitBench pattern), create the GitHub releases and Zenodo DOIs, and
    state the versions and DOIs in Methods.
+5. **Pin every install instruction to the final tag**, once it exists. They currently install
+   from GitHub `main`:
+   - `papers/Loupe2R/supplement/README.md` (Software section)
+   - `Loupe2Py/paper/README.md`
+   - both package READMEs and the Loupe2R vignette
+
+   Then re-run `papers/Loupe2R/supplement/run_all.sh` and `paper/run_all.sh` against the tagged
+   install.
+6. **Data hosting (decided 2026-12-03):** for now, assume 10x's public CDN stays up. The
+   supplement and `paper/00_download.sh` download from it and verify every file against
+   `datasets.tsv` checksums. Revisit mirroring the data (~74 GB) on Zenodo later.
 
 ## Phase 7 — Manuscript and response letter
 
