@@ -1,5 +1,5 @@
-# Opt-in: 55 um Visium (v1 and CytAssist) .cloupe files against Space Ranger's
-# own output for the same run, on four public 10x samples. Get the data with
+# Opt-in: 55 um Visium (v1, CytAssist 6.5 mm and 11 mm) .cloupe files against Space Ranger's
+# own output for the same run, on six public 10x samples. Get the data with
 # paper/00_download.sh tableS1, then:
 #   LOUPE2PY_SPOTS_TEST_DIR=<data>/phase4 pytest tests/test_integration_spots.py
 #
@@ -22,6 +22,8 @@ SAMPLES = {   # sample: (slide type, held out from the grid table?)
     "Visium_FFPE_Mouse_Brain_IF": ("v1", True),
     "CytAssist_FFPE_Human_Breast_Cancer": ("v4", False),
     "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer": ("v4", True),
+    "CytAssist_11mm_FFPE_Human_Kidney": ("v5", False),
+    "CytAssist_11mm_FFPE_Human_Lung_Cancer": ("v5", True),
 }
 
 

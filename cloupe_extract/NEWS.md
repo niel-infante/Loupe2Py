@@ -4,10 +4,10 @@ Work for the JBT manuscript revision; see `../improvements/paper-revision-roadma
 
 ## Standard Visium (55 µm spots) supported (roadmap Phase 4 follow-up, 2026-12-03)
 
-- **55 µm v1 and CytAssist 6.5 mm (V4) files now read by default, grid indices included.** Standard barcodes don't encode the spot grid, but each slide type has one fixed barcode → (array_row, array_col) layout. On the public samples, two v1 slides agree on all 4,992 spots, as do two V4 slides, and the two types share no barcode.
-  - **The tables:** new `data/visium_spot_grid_{v1,v4}.tsv.gz` (80 KB total) list every spot of each type. Each is built by `tools/build_spot_grids.py` from ONE public Space Ranger `tissue_positions` file (CC BY 4.0; provenance in `data/visium_spot_grids.json`), and the other sample of the type is held out to validate it.
+- **55 µm v1, CytAssist 6.5 mm (V4) and CytAssist 11 mm (V5) files now read by default, grid indices included**, which covers every standard Visium slide type. Standard barcodes don't encode the spot grid, but each slide type has one fixed barcode → (array_row, array_col) layout. On the public samples, two v1 slides agree on all 4,992 spots, as do two V4 slides, and the two types share no barcode.
+  - **The tables:** new `data/visium_spot_grid_{v1,v4,v5}.tsv.gz` (~190 KB total) list every spot of each type (4,992 on 6.5 mm slides, 14,336 on 11 mm). Three public 11 mm samples agree on all 14,336 spots. Each is built by `tools/build_spot_grids.py` from ONE public Space Ranger `tissue_positions` file (CC BY 4.0; provenance in `data/visium_spot_grids.json`), and the other sample of the type is held out to validate it.
   - **Reading:** `identify_spot_slide()` assigns a slide type only if every barcode is on it, and `format_info["spot_slide"]` records it. Spot files from other slide types are still refused (`UnsupportedLayoutError`), and `layout_check=False` reads them with the grid left at 0.
-  - **Validated:** all four public 55 µm samples (Space Ranger 1.1.0–2.1.0) are now exact against Space Ranger on everything, including the grid. Their format versions (container 4.1.0/5.1.0/6.2.0/6.5.0, matrix 3.0.0) were added to the tested set.
+  - **Validated:** all four public 55 µm samples (Space Ranger 1.1.0–2.1.0) are now exact against Space Ranger on everything, including the grid. Their format versions (container 4.1.0/5.1.0/6.2.0/6.4.0/6.5.0, matrix 3.0.0) were added to the tested set.
 - `bin_size_um` is `None` for spots: they are not bins, and Space Ranger records no bin size for them.
 
 ## Found while building the paper's tables (roadmap Phase 5)

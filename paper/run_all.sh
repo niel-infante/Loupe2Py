@@ -5,7 +5,7 @@
 #   paper/run_all.sh
 #
 # Environment:
-#   LOUPE_PAPER_DATA   data directory (default paper/data); ~65 GB for table1 + tableS1
+#   LOUPE_PAPER_DATA   data directory (default paper/data); ~70 GB for table1 + tableS1
 #   PYTHON, RSCRIPT    interpreters (default python, Rscript); PYTHON needs
 #                      loupe2py[spatialdata], scanpy, spatialdata-io, tifffile, zarr
 #   RETICULATE_PYTHON  the Python Loupe2R should use (normally = PYTHON)

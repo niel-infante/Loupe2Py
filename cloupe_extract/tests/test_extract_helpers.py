@@ -1597,14 +1597,21 @@ def test_read_cloupe_reads_55um_v1_spots_with_grid_from_the_slide_table(monkeypa
 def test_spot_grid_tables_are_complete_hexagonal_grids():
     from cloupe_extract.extract import spot_grids
     g = spot_grids()
-    assert set(g) == {"v1", "v4"}
+    # slide type: (spots, rows, columns) -- 6.5 mm slides 78 x 128 grid
+    # positions, 11 mm (V5) 128 x 224; half the positions hold a spot (hexagonal)
+    expected = {"v1": (4992, 78, 128), "v4": (4992, 78, 128), "v5": (14336, 128, 224)}
+    assert set(g) == set(expected)
     for slide, t in g.items():
+        n, nr, nc = expected[slide]
         pos = list(t["grid"].values())
-        assert len(t["grid"]) == 4992 == len(set(pos))                      # 78 x 64 spots, no duplicates
-        assert {r for r, _ in pos} == set(range(78)) and {c for _, c in pos} == set(range(128))
+        assert len(t["grid"]) == n == len(set(pos)) == nr * nc // 2          # no duplicates
+        assert {r for r, _ in pos} == set(range(nr)) and {c for _, c in pos} == set(range(nc))
         assert all((r + c) % 2 == 0 for r, c in pos)                         # hexagonal: alternate columns per row
-        assert t["meta"]["n_spots"] == 4992 and t["meta"]["held_out_for_validation"]
-    assert not set(g["v1"]["grid"]) & set(g["v4"]["grid"])                   # slide types share no barcode
+        assert t["meta"]["n_spots"] == n and t["meta"]["held_out_for_validation"]
+    slides = list(g)
+    for i, a in enumerate(slides):                                           # slide types share no barcode
+        for b in slides[i + 1:]:
+            assert not set(g[a]["grid"]) & set(g[b]["grid"]), (a, b)
 
 
 def test_identify_spot_slide_needs_every_barcode_on_one_slide_type():

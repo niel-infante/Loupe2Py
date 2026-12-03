@@ -7,7 +7,7 @@
 #
 #   table1   CRC (8 um bins) and Kidney (cell segmentation): .cloupe files, Space
 #            Ranger outputs and source images. Tables 1-2, Figures 1-2. ~48 GB.
-#   tableS1  the other public samples in Supplementary Table S1. ~17 GB.
+#   tableS1  the other public samples in Supplementary Table S1. ~21 GB.
 #   stress   Reviewer 1's 11 mm Visium HD file (9.5 GB), large-file stress test.
 #   annotated  the Mouse Ovary .cloupe annotated in Loupe Browser, with Loupe's
 #            CSV exports (Table 1b; 0.2 GB). Not deposited publicly yet: the
@@ -110,7 +110,8 @@ if want tableS1; then
   untar "$P/$S/${S}_binned_outputs.tar.gz" "$P/$S/official" -T "$HERE/data_members/${S}_binned.txt"
   untar "$P/$S/${S}_spatial.tar.gz" "$P/$S/official" spatial
   for S in V1_Adult_Mouse_Brain Visium_FFPE_Mouse_Brain_IF CytAssist_FFPE_Human_Breast_Cancer \
-           CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer; do
+           CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer \
+           CytAssist_11mm_FFPE_Human_Kidney CytAssist_11mm_FFPE_Human_Lung_Cancer; do
     untar "$P/$S/${S}_spatial.tar.gz" "$P/$S/official" spatial
     untar "$P/$S/${S}_analysis.tar.gz" "$P/$S/official" analysis
     ln -sfn "../${S}_filtered_feature_bc_matrix.h5" "$P/$S/official/filtered_feature_bc_matrix.h5"

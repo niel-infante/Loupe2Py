@@ -11,7 +11,7 @@ pip install scanpy spatialdata-io tifffile zarr h5py pyarrow shapely matplotlib
 # R: Loupe2R (see its README), Seurat >= 5.3, arrow, sf, hdf5r, jsonlite
 
 export PYTHON=$(which python) RETICULATE_PYTHON=$(which python)
-export LOUPE_PAPER_DATA=/path/with/70GB/free      # default: paper/data
+export LOUPE_PAPER_DATA=/path/with/75GB/free      # default: paper/data
 paper/run_all.sh                                   # SKIP_BENCHMARK=1 to skip Table 2
 ```
 
@@ -43,7 +43,7 @@ checksum, and extracts the parts of each Space Ranger output the scripts read (m
 | Group | Samples | Size |
 |---|---|---|
 | `table1` | Human Colorectal Cancer FFPE (8 µm bins), Human Kidney FFPE (cell segmentation), Space Ranger 4.0.1: `.cloupe` files, the Space Ranger outputs and the source microscope images | ~48 GB |
-| `tableS1` | Visium HD 3′ Mouse Ovary (bins + cells; SR 4.1.0), Visium HD Human Breast Cancer FFPE with 16-bit IF (SR 3.1.2), and four 55 µm samples (Visium v1 Mouse Brain, v1 FFPE Mouse Brain IF, CytAssist Human Breast Cancer, CytAssist gene + protein) | ~17 GB |
+| `tableS1` | Visium HD 3′ Mouse Ovary (bins + cells; SR 4.1.0), Visium HD Human Breast Cancer FFPE with 16-bit IF (SR 3.1.2), and six 55 µm samples (Visium v1 Mouse Brain, v1 FFPE Mouse Brain IF, CytAssist Human Breast Cancer, CytAssist gene + protein, CytAssist 11 mm Human Kidney and Human Lung Cancer) | ~22 GB |
 | `stress` | Visium HD 11 mm Human Colon Cancer Fresh Frozen, 1.3 M cells (SR 4.1.0) | 9.5 GB |
 
 Layout under `$LOUPE_PAPER_DATA`: `crc_dataset/` and `kidney_cellseg/official/` are

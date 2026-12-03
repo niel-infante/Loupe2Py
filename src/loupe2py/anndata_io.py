@@ -252,7 +252,7 @@ def cloupe_to_anndata(
         data layouts not handled correctly yet: several libraries in one
         file (spaceranger aggr), and standard 55 um Visium spots on a slide
         type without a grid table (array_row/array_col can't be recovered;
-        Visium v1 and CytAssist 6.5 mm slides are supported). False reads
+        Visium v1 and CytAssist 6.5 mm and 11 mm slides are supported). False reads
         them anyway, at your own risk; the error message says what is wrong.
 
     Returns

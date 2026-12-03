@@ -1,16 +1,20 @@
 # Standard Visium (55 µm spots): v1 and CytAssist support
 
-Scoped 2026-11-27, updated 2026-11-30. **Status: DONE 2026-12-03 for Visium v1 and CytAssist 6.5
-mm (V4) slides**, by approach A below.
-- **Results:** all four public samples are exact, grid included, and both held-out samples pass.
-  `cloupe_to_anndata()` matches squidpy's `read.visium()` (positions, grid, spot size, hexagonal
-  neighbour graph); `cloupe_to_seurat()` matches `Load10X_Spatial()`; `cloupe_to_spatialdata()` spot
-  circles match `spatialdata_io.visium()`.
+Scoped 2026-11-27, updated 2026-11-30. **Status: DONE 2026-12-03 for every standard Visium slide type**: v1, CytAssist 6.5 mm
+(V4) and CytAssist 11 mm (V5), by approach A below.
+- **Results:** all six public samples are exact, grid included, and the three held-out samples
+  pass. `cloupe_to_anndata()` matches squidpy's `read.visium()` (positions, grid, spot size,
+  hexagonal neighbour graph); `cloupe_to_seurat()` matches `Load10X_Spatial()`;
+  `cloupe_to_spatialdata()` spot circles match `spatialdata_io.visium()`.
 - **Fix found on the way:** Loupe2R had been building bins and spots as `VisiumV1` with no spot
   radius, so 55 µm spots plotted almost invisibly. It now builds a `VisiumV2` the way Seurat does.
-- **Still future work:** other slide types, such as 11 mm CytAssist slides, which need one public
-  dataset each (rerun `cloupe_extract/tools/build_spot_grids.py`); unknown types stay refused. May land before the 2027-01-04 resubmission, may not; logged here so it isn't
-lost either way.
+- **Slide types:** Space Ranger's own list (`--unknown-slide`) has three spot layouts: `visium-1`
+  (V1), `visium-2` (V4) and `visium-2-large` (V5). Visium HD needs no table, because its barcodes
+  encode the grid.
+- **Still future work:** a new slide type, if 10x adds one. Add a public sample of it to
+  `cloupe_extract/tools/build_spot_grids.py`; until then it is refused.
+- **Untested combination:** 55 µm files from Space Ranger 3.x/4.x. Their format versions are
+  validated for HD, but not yet on a spot file.
 
 Reviewer 2 (#6) asked whether 55 µm Visium v1/CytAssist files work. The revision's decision
 (roadmap D2) is to test them, refuse them with an explicit error unless they pass full
@@ -61,8 +65,8 @@ sets of different types do not overlap, so the type can be identified from the b
 - **Table:** one barcode → grid table per slide type, derived from public 10x `tissue_positions`
   files (CC BY 4.0, attributed) rather than copied from Space Ranger's own files.
 - **Size:** 4,992 rows × 2 types, about 100 KB as text.
-- **Coverage:** v1 and V4 (CytAssist 6.5 mm) today. Other slide types, such as an 11 mm
-  CytAssist slide, need one public dataset each. Unrecognised barcodes stay refused.
+- **Coverage:** v1 and V4 (CytAssist 6.5 mm) first, then V5 (CytAssist 11 mm) the same day: three
+  public 11 mm samples agree on all 14,336 spots (128 × 224 grid). Unrecognised barcodes stay refused.
 - **Validation must not be circular:** build each table from one sample and test on the other
   one of the same type. Cross-check against geometry: the indices must match the pixel
   positions' lattice up to a shift.

@@ -8,7 +8,7 @@ revision (due 2027-01-04): both reviewers' comments mapped to eight phases of wo
 decisions behind them, and the per-phase status. Read it first. The entries below are design
 sketches for work outside or beyond it.
 
-- [Standard Visium 55 µm support](standard-visium-55um.md) — v1/CytAssist spot files: everything already reads exactly except array_row/col; those are a fixed barcode → grid map per slide type, recovered exactly from per-slide-type tables built from public data **(DONE 2026-12-03 for v1 and CytAssist 6.5 mm slides; other slide types future work)**
+- [Standard Visium 55 µm support](standard-visium-55um.md) — v1/CytAssist spot files: everything already reads exactly except array_row/col; those are a fixed barcode → grid map per slide type, recovered exactly from per-slide-type tables built from public data **(DONE 2026-12-03 for every standard Visium slide type: v1, CytAssist 6.5 mm and 11 mm)**
 - [Loupe Browser filters and gene lists](loupe-browser-filters-genelists.md) — Loupe Browser saves filters (as rules, not cell sets) and gene lists into the `.cloupe`; importing the rule text and the lists is small, evaluating filters needs their undocumented semantics **(future work, after the revision)**
 - [`spaceranger aggr` support](aggr-support.md) — multiple libraries, images and spatial frames in one `.cloupe`; the revision only detects and refuses these **(future work)**
 - [Upstream the parser speed-up](upstream-cellgeni-frombuffer.md) — offer the `np.frombuffer` decode to cellgeni/cloupe and shrink our vendored divergence **(after the revision)**

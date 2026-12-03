@@ -4,7 +4,7 @@ Work for the JBT manuscript revision; see `improvements/paper-revision-roadmap.m
 
 ## Standard Visium (55 µm spots) supported (2026-12-03)
 
-- **Visium v1 and CytAssist 6.5 mm 55 µm files now import by default, exactly**, grid indices included, from per-slide-type grid tables in `cloupe_extract` (see its NEWS). On the four public samples, `cloupe_to_anndata()` is identical to squidpy's `read.visium()` reading Space Ranger's output: positions, grid, spot diameter, and the hexagonal neighbour graph `sq.gr.spatial_neighbors(coord_type="grid", n_neighs=6)` builds from them. New opt-in test: `LOUPE2PY_SPOTS_TEST_DIR`.
+- **Visium v1 and CytAssist 6.5 mm and 11 mm 55 µm files now import by default, exactly**, grid indices included, from per-slide-type grid tables in `cloupe_extract` (see its NEWS). On the four public samples, `cloupe_to_anndata()` is identical to squidpy's `read.visium()` reading Space Ranger's output: positions, grid, spot diameter, and the hexagonal neighbour graph `sq.gr.spatial_neighbors(coord_type="grid", n_neighs=6)` builds from them. New opt-in test: `LOUPE2PY_SPOTS_TEST_DIR`.
 - `cloupe_to_spatialdata()` represents 55 µm spots as circles of the spot diameter (shapes `<lib>_spots`, table `spots`). Centres and radius are identical to `spatialdata_io.visium()`'s.
 
 ## Validation on public data (roadmap Phase 5)

@@ -5,14 +5,15 @@
 Standard 55 um Visium barcodes (16-mers) do not encode their grid position,
 but each slide type uses one fixed barcode -> (array_row, array_col) layout:
 on the public samples, two Visium v1 slides agree on all 4,992 spots, two
-CytAssist "Visium V4" slides agree on all 4,992, and the two types share no
-barcode (see improvements/standard-visium-55um.md). Every Space Ranger
-tissue_positions file lists all spots of the capture area, in tissue or
-not, so one public dataset per slide type gives the whole table.
+CytAssist 6.5 mm "Visium V4" slides agree on all 4,992, three CytAssist 11 mm
+(V5) slides agree on all 14,336, and no two types share a barcode (see
+improvements/standard-visium-55um.md). Every Space Ranger tissue_positions
+file lists all spots of the capture area, in tissue or not, so one public
+dataset per slide type gives the whole table.
 
 Each table is built from ONE public sample (CC BY 4.0, 10x Genomics); the
 other sample of the same type is kept back to validate it
-(tests/test_spot_grids.py, paper Table S1), so the validation is not
+(tests/test_integration_spots.py, paper Table S1), so the validation is not
 circular. Output, per slide type:
   data/visium_spot_grid_<type>.tsv.gz   barcode (16-mer), array_row, array_col
   data/visium_spot_grids.json           provenance: source dataset, URL,
@@ -36,6 +37,9 @@ SOURCES = {
     # slide type: (public sample used to build it, Space Ranger version, held-out sample)
     "v1": ("V1_Adult_Mouse_Brain", "1.1.0", "Visium_FFPE_Mouse_Brain_IF"),
     "v4": ("CytAssist_FFPE_Human_Breast_Cancer", "2.0.0", "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer"),
+    # 11 mm CytAssist (V5 slides): 14,336 spots, 128 x 224. Three public samples
+    # (Kidney, Lung Cancer, Ovarian Carcinoma) agree on every spot.
+    "v5": ("CytAssist_11mm_FFPE_Human_Kidney", "2.0.1", "CytAssist_11mm_FFPE_Human_Lung_Cancer"),
 }
 
 

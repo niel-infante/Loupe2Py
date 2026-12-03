@@ -107,9 +107,10 @@ from .model import CellBoundaries, CloupeData, Labels
 # output concordance is. SpaceRanger versions actually validated so far:
 # 3.0.0, 4.0.1, 4.1.0 (see each package's CLAUDE.md for what was checked).
 _TESTED_VERSIONS = {
-    # 9.0.0/8.0.0: Visium HD (Space Ranger 3.1.2-4.1.0). 4.1.0/5.1.0/6.2.0/6.5.0:
-    # 55 um Visium v1 and CytAssist (Space Ranger 1.1.0, 1.3.0, 2.0.0, 2.1.0).
-    "container": {"9.0.0", "8.0.0", "6.5.0", "6.2.0", "5.1.0", "4.1.0"},
+    # 9.0.0/8.0.0: Visium HD (Space Ranger 3.1.2-4.1.0). 4.1.0/5.1.0/6.2.0/6.4.0/
+    # 6.5.0: 55 um Visium v1 and CytAssist 6.5/11 mm (Space Ranger 1.1.0, 1.3.0,
+    # 2.0.0, 2.0.1, 2.1.0).
+    "container": {"9.0.0", "8.0.0", "6.5.0", "6.4.0", "6.2.0", "5.1.0", "4.1.0"},
     "run": {"3.0.0"},
     "matrix": {"6.3.0", "6.2.0", "3.0.0"},
     "projection": {"4.1.0"},

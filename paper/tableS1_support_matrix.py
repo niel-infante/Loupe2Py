@@ -57,6 +57,12 @@ ENTRIES = [
      f"{P4}/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/"
      "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer_cloupe.cloupe",
      f"{P4}/CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer/official"),
+    ("cytassist_11mm_kidney", "CytAssist 11 mm, 55 µm spots", "Human Kidney FFPE (11 mm)", "2.0.1",
+     f"{P4}/CytAssist_11mm_FFPE_Human_Kidney/CytAssist_11mm_FFPE_Human_Kidney_cloupe.cloupe",
+     f"{P4}/CytAssist_11mm_FFPE_Human_Kidney/official"),
+    ("cytassist_11mm_lung", "CytAssist 11 mm, 55 µm spots", "Human Lung Cancer FFPE (11 mm)", "2.0.1",
+     f"{P4}/CytAssist_11mm_FFPE_Human_Lung_Cancer/CytAssist_11mm_FFPE_Human_Lung_Cancer_cloupe.cloupe",
+     f"{P4}/CytAssist_11mm_FFPE_Human_Lung_Cancer/official"),
 ]
 
 
@@ -208,8 +214,9 @@ def main(argv):
     md += ["", "Concordance is measured with both checks off, so a refused file would still be "
            "characterised. 55 µm spot barcodes do not encode their grid position, but each slide type "
            "has one fixed barcode → grid layout. cloupe_extract reads it from a table built from ONE "
-           "public sample of that type (Visium v1: V1_Adult_Mouse_Brain; CytAssist V4: "
-           "CytAssist_FFPE_Human_Breast_Cancer); the other sample of each type is held out and "
+           "public sample of that type (Visium v1: V1_Adult_Mouse_Brain; CytAssist 6.5 mm V4: "
+           "CytAssist_FFPE_Human_Breast_Cancer; CytAssist 11 mm V5: CytAssist_11mm_FFPE_Human_Kidney); "
+           "the other sample of each type is held out and "
            "validates the table. Image offset: max phase-correlation offset against "
            "`tissue_hires_image.png` (3 × 3 patches), with the global Pearson r."]
     with open(os.path.join(C.RESULTS, "tableS1.md"), "w") as f:

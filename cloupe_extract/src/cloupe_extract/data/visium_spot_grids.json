@@ -36,5 +36,24 @@
   "license": "CC BY 4.0, 10x Genomics",
   "held_out_for_validation": "CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer",
   "sha256_uncompressed": "cf6327319a10bfb99f5b798d6cd71c4efdffc81c3ccbc55354f2c6426ce94e23"
+ },
+ "v5": {
+  "file": "visium_spot_grid_v5.tsv.gz",
+  "chemistry_description": "Visium V5 Slide",
+  "n_spots": 14336,
+  "rows": [
+   0,
+   127
+  ],
+  "cols": [
+   0,
+   223
+  ],
+  "source_dataset": "CytAssist_11mm_FFPE_Human_Kidney",
+  "spaceranger": "2.0.1",
+  "source_file": "https://cf.10xgenomics.com/samples/spatial-exp/2.0.1/CytAssist_11mm_FFPE_Human_Kidney/CytAssist_11mm_FFPE_Human_Kidney_spatial.tar.gz (spatial/tissue_positions*.csv)",
+  "license": "CC BY 4.0, 10x Genomics",
+  "held_out_for_validation": "CytAssist_11mm_FFPE_Human_Lung_Cancer",
+  "sha256_uncompressed": "9498be17d4233c1c457064fb5930e06d3dfa5c2a795d8a81f74f889294f0ff58"
  }
 }
