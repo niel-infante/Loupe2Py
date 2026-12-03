@@ -1,8 +1,8 @@
 # Standard Visium (55 µm spots): v1 and CytAssist support
 
-Scoped 2026-11-27, updated 2026-11-30. **Status: future work — attempt only if roadmap Phase 4
-is finished by ~2026-12-13. Smaller than first thought: only the grid indices are missing (see
-below).** May land before the 2027-01-04 resubmission, may not; logged here so it isn't
+Scoped 2026-11-27, updated 2026-11-30 and 2026-12-03. **Status: scoped, ready to implement:
+the missing grid indices can be recovered exactly from a per-slide-type barcode table built from
+public data (see "Measured 2026-12-03"). ~2 days.** May land before the 2027-01-04 resubmission, may not; logged here so it isn't
 lost either way.
 
 Reviewer 2 (#6) asked whether 55 µm Visium v1/CytAssist files work. The revision's decision
@@ -34,6 +34,61 @@ layout check (`detect_layout()` → "visium_spots", `UnsupportedLayoutError`) re
 covering any future 55 µm file whose format versions happen to match HD's (Space Ranger 4.x
 processes standard Visium as well). With `layout_check=False` they are read with
 array_row/array_col left at 0, not mis-rounded.
+
+## Measured 2026-12-03: the grid indices are a fixed property of the slide type
+
+Every Space Ranger `tissue_positions` file lists **all** spots of the capture area, including
+those outside the tissue (4,992 for 6.5 mm slides), with their `array_row`/`array_col`. Compared
+across the four public 55 µm samples:
+
+| Pair | Slide type (`chemistry_description`) | Shared barcodes | Same grid position |
+|---|---|---|---|
+| V1 Adult Mouse Brain vs V1 FFPE Mouse Brain IF | Spatial 3′ v1 | 4,992 | 4,992 |
+| CytAssist Breast vs CytAssist Breast + protein | Visium V4 Slide | 4,992 | 4,992 |
+| any v1 vs any V4 | — | 0 | — |
+
+So the barcode → (array_row, array_col) map is the same on every slide of a type, and the barcode
+sets of different types do not overlap, so the type can be identified from the barcodes alone.
+
+**Approach A, lookup table: recommended, exact.**
+- **Table:** one barcode → grid table per slide type, derived from public 10x `tissue_positions`
+  files (CC BY 4.0, attributed) rather than copied from Space Ranger's own files.
+- **Size:** 4,992 rows × 2 types, about 100 KB as text.
+- **Coverage:** v1 and V4 (CytAssist 6.5 mm) today. Other slide types, such as an 11 mm
+  CytAssist slide, need one public dataset each. Unrecognised barcodes stay refused.
+- **Validation must not be circular:** build each table from one sample and test on the other
+  one of the same type. Cross-check against geometry: the indices must match the pixel
+  positions' lattice up to a shift.
+
+**Approach B, geometry only (lattice fit): not enough on its own.**
+- **Fit:** an affine grid → pixel fit is within 0.5 px on all four samples, and a quick lattice
+  fit recovered the indices exactly *up to a constant shift* on 3 of 4 (the fourth failed on a
+  lattice-orientation heuristic, fixable).
+- **The gap:** pixel positions alone cannot fix the shift. Which spot is (0, 0) needs an anchor.
+  The file's `Fiducials` projection (555 points on v1, 490 on V4) could provide one, but only
+  with a model of each slide type's fiducial frame. More work, and still per slide type.
+- **Use instead as:** a fallback for unknown slide types (relative indices only, clearly
+  labelled), or as the independent cross-check in A.
+
+**Work for full support (approach A):**
+1. Script to build the tables from public `tissue_positions` files, committed with its output
+   (`cloupe_extract/src/cloupe_extract/data/`), plus provenance. ~0.5 day.
+2. `read_cloupe()`: detect the slide type from the barcodes and assign indices from the table.
+   - `layout_check` accepts `visium_spots` on a recognised slide and still refuses an
+     unrecognised one.
+   - Add the validated format versions (container 4.1.0 / 5.1.0 / 6.2.0, matrix 3.0.0) to
+     `_TESTED_VERSIONS`.
+   - ~0.5 day.
+3. Front ends: check the 55 µm object is correct downstream.
+   - **Seurat:** VisiumV2 spot radius / `spot` scale factor, `SpatialDimPlot`, compared with
+     `Load10X_Spatial()` on the same sample.
+   - **squidpy:** `spatial_neighbors(coord_type="grid", n_neighs=6)` gives the hex neighbours.
+   - ~0.5 day.
+4. Tests (hold-out validation), Table S1 re-run (the four rows become "validated"), README
+   support matrix, NEWS. ~0.5 day.
+
+**Paper impact:** the title can stay "Visium" rather than narrowing to "Visium HD". The support
+matrix names the slide types validated (v1, CytAssist 6.5 mm V4).
 
 ## Now (before 2026-11-30)
 

@@ -495,6 +495,13 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
   - R2 #6: we narrow the scope rather than extending it.
   - R2 #1: we keep archival/handoff as a secondary use case.
   - R1: Xenium does not produce `.cloupe` files.
+- **Response-letter evidence to use (R2 #4, CSV fragility):**
+  - Reading Loupe Browser's own CSV export of a cell track with pandas' default
+    `read_csv()` silently turns 1,845 cells labelled `NA` into missing values (Table 1b file,
+    track `0001 Group`). It concedes the reviewer's point with a concrete number, and shows why
+    the tools now pass labels in memory and never through a CSV.
+  - The measurement is in `paper/results/table1b_python.json`
+    (`pandas_default_reads_as_missing`); the supplement's claim 10 shows the plain-text reading.
 
 ## Dependency graph and timing
 

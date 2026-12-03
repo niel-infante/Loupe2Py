@@ -8,7 +8,8 @@ revision (due 2027-01-04): both reviewers' comments mapped to eight phases of wo
 decisions behind them, and the per-phase status. Read it first. The entries below are design
 sketches for work outside or beyond it.
 
-- [Standard Visium 55 µm support](standard-visium-55um.md) — v1/CytAssist spot files: everything already reads exactly except array_row/col (measured on 3 public samples); recovering those needs a hex-lattice fit **(future work; attempt only if roadmap Phase 4 is done by ~Dec 13)**
+- [Standard Visium 55 µm support](standard-visium-55um.md) — v1/CytAssist spot files: everything already reads exactly except array_row/col; those are a fixed barcode → grid map per slide type, recoverable exactly from a table built from public data **(scoped, ~2 days; decision pending)**
+- [Loupe Browser filters and gene lists](loupe-browser-filters-genelists.md) — Loupe Browser saves filters (as rules, not cell sets) and gene lists into the `.cloupe`; importing the rule text and the lists is small, evaluating filters needs their undocumented semantics **(scoped; not started)**
 - [`spaceranger aggr` support](aggr-support.md) — multiple libraries, images and spatial frames in one `.cloupe`; the revision only detects and refuses these **(future work)**
 - [Upstream the parser speed-up](upstream-cellgeni-frombuffer.md) — offer the `np.frombuffer` decode to cellgeni/cloupe and shrink our vendored divergence **(after the revision)**
 - [Loupe2R integer image array](r-integer-image-array.md) — store the tissue image as integer 0–255 instead of double to halve R-side memory; plot rendering not yet verified **(possible future thought)**
