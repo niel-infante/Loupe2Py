@@ -16,7 +16,7 @@ cloupe_to_anndata(
     outdir=None,
     keep_files=False,
     version_check=True,
-    px_per_bin=4.0,
+    um_per_px=2.0,
     layout_check=True,
 )
 ```
@@ -35,7 +35,7 @@ It also stashes `bin_size_um`, `cloupe_format_info` and `cloupe_provenance` in `
 - `include_image` — whether to reconstruct and embed the tissue image.
 - `outdir`, `keep_files` — optionally also write the extracted data as files (see `extract_cloupe()`). `outdir` writes them there. `keep_files=True` with no `outdir` writes them to a new temporary directory and keeps it. Neither is needed to build the object.
 - `version_check` — if `True` (default), raise `cloupe_extract.UnvalidatedFormatVersionError` when the file reports a `.cloupe` internal format version outside the validated set, before extracting anything. `False` proceeds anyway (a warning is printed instead); you're then responsible for independently verifying the result.
-- `px_per_bin` — target tissue-image resolution, as output pixels per finest-grid bin (or per nominal 10µm cell for cell-segmentation-mode files). Default `4.0` keeps the reconstructed image well clear of Pillow's own decompression-bomb guard even on large capture areas; full native-resolution reconstruction (the only previous behavior) can be several billion pixels and is a real crash risk. Pass `None` for the old, only-ever behavior: full native resolution, no resize. Ignored when `include_image=False`.
+- `um_per_px` — target tissue-image resolution in microns per pixel, the same for every data layout (Visium HD bins and cells, 55 µm spots). Default `2.0`, which keeps the reconstructed image well clear of Pillow's own decompression-bomb guard even on large capture areas; full native-resolution reconstruction can be several billion pixels and is a real crash risk. Pass `None` for full native resolution, no resize (or use `cloupe_to_spatialdata()`, which reads the native image lazily). Ignored when `include_image=False`. Before 1.0.0 this was `px_per_bin` (pixels per bin; default 4, which on 8 µm bins is the same 2 µm per pixel).
 - `layout_check` — if `True` (default), raise `cloupe_extract.UnsupportedLayoutError` for layouts not handled correctly yet: several libraries in one file (spaceranger aggr), and 55 µm Visium spots on a slide type without a grid table (Visium v1, CytAssist 6.5 mm V4 and 11 mm V5 slides have one: every standard Visium slide type), whose grid indices can't be recovered. `False` reads them anyway. For 55 µm files, `read_cloupe()` records the slide type in `format_info["spot_slide"]`, and `cloupe_to_spatialdata()` represents spots as circles.
 
 For multichannel fluorescence images, the stored image is the colour composite Space Ranger's own hires image shows, with channel names and colours in `uns['spatial'][lib]['metadata']['image_channels']`.
@@ -58,7 +58,7 @@ Every element is in the `"global"` coordinate system (native full-resolution pix
 ### `read_cloupe()`
 
 ```python
-read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0, include_boundaries=False, layout_check=True, verbose=True, extra_bytes_per_nonzero=0, extra_bytes_per_cell=0)
+read_cloupe(cloupe_path, include_image=True, version_check=True, um_per_px=2.0, include_boundaries=False, layout_check=True, verbose=True, extra_bytes_per_nonzero=0, extra_bytes_per_cell=0)
 ```
 
 Lower-level: reads a `.cloupe` file entirely in memory and returns a `cloupe_extract.CloupeData`. That is a plain dataclass of numpy/scipy/Python values:
@@ -76,7 +76,7 @@ No `AnnData` object is built. This is what `cloupe_to_anndata()` uses, and what 
 ### `extract_cloupe()`
 
 ```python
-extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, px_per_bin=4.0)
+extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, um_per_px=2.0)
 ```
 
 `read_cloupe()` followed by writing the result as generic, SpaceRanger-convention-like files into `outdir`:
@@ -94,10 +94,10 @@ Returns `outdir`.
 ### CLI
 
 ```bash
-python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check] [--px-per-bin=<N>|native]
+python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check] [--um-per-px=<N>|native]
 ```
 
-Command-line wrapper around `extract_cloupe()`, for use outside Python (a shell script, a pipeline step). Provided by `cloupe_extract`, not `loupe2py` itself. `--no-version-check` is the CLI equivalent of `version_check=False`. `--px-per-bin=<N>` sets `px_per_bin=<N>`; `--px-per-bin=native` is the CLI equivalent of `px_per_bin=None`. Omitting the flag uses the default (`4.0`).
+Command-line wrapper around `extract_cloupe()`, for use outside Python (a shell script, a pipeline step). Provided by `cloupe_extract`, not `loupe2py` itself. `--no-version-check` is the CLI equivalent of `version_check=False`. `--um-per-px=<N>` sets `um_per_px=<N>`; `--um-per-px=native` is the CLI equivalent of `um_per_px=None`. Omitting the flag uses the default (`2.0`).
 
 ## Internal
 

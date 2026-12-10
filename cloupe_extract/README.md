@@ -10,7 +10,7 @@ Built on a vendored, pinned copy of [`cellgeni/cloupe`](https://github.com/cellg
 
 By default, `read_cloupe()`/`extract_cloupe()` raise `UnvalidatedFormatVersionError` and extracts nothing if a file reports an internal `.cloupe` format version outside the known-tested set — the parser may well still handle it correctly, but that hasn't been checked, and this package would rather refuse than guess silently. Pass `version_check=False` to proceed anyway (a warning is printed instead); you're then responsible for independently verifying the result.
 
-The tissue image is reconstructed at a caller-controlled resolution, not always native. `extract_cloupe()`'s `px_per_bin` (default `4.0`) sets the target resolution as output pixels per finest-grid bin (or nominal 10µm cell for cell-segmentation-mode files) — a large capture area's native resolution can run into several billion pixels, enough to crash both Pillow (its own decompression-bomb guard) and downstream R consumers reloading the saved PNG, so native resolution is no longer the default. Pass `px_per_bin=None` to opt back into full native-resolution reconstruction.
+The tissue image is reconstructed at a caller-controlled resolution, not always native. `read_cloupe()`'s and `extract_cloupe()`'s `um_per_px` (default `2.0`) sets it in microns per pixel, the same for every data layout — a large capture area's native resolution can run into several billion pixels, enough to crash both Pillow (its own decompression-bomb guard) and downstream R consumers, so native resolution is not the default. Pass `um_per_px=None` for full native resolution. Before 1.0.0 the parameter was `px_per_bin` (pixels per bin; default 4).
 
 ## License
 

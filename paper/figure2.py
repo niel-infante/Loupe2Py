@@ -1,16 +1,16 @@
 """Figure 2: what resolution the tissue image comes back at, and what that costs.
 
-    python paper/figure2.py [--px-per-bin 4] [--zoom-center X Y]
+    python paper/figure2.py [--um-per-px 2] [--zoom-center X Y]
         -> figures/figure2.png, .pdf; results/figure2.json
 
 Three columns at three zoom levels, the same regions in each:
-  native      the .cloupe image at full resolution (29.2 px per 8 um bin on
+  native      the .cloupe image at full resolution (0.27 um per pixel on
               CRC): what cloupe_to_spatialdata() exposes as its full-resolution
               pyramid level, and pixel-identical to the source image
               (image_identity.py)
   default     the image cloupe_to_anndata()/cloupe_to_seurat() embed by
-              default, downsampled to px_per_bin = 4
-  Space Ranger  tissue_hires_image.png (~2.3 px per bin), what Space Ranger's
+              default, downsampled to um_per_px = 2
+  Space Ranger  tissue_hires_image.png (3.4 um per pixel on CRC), what Space Ranger's
               own outs/ give a Seurat/scanpy user
 Panels are drawn with nearest-neighbour interpolation, so each shows the
 pixels it actually has.
@@ -91,10 +91,10 @@ def scale_bar(ax, px_per_um, um, label):
             path_effects=[pe.withStroke(linewidth=2.2, foreground=HALO)])
 
 
-def build(outdir, px_per_bin, dpi, zoom_center):
+def build(outdir, um_per_px, dpi, zoom_center):
     from cloupe_extract._vendor.cloupe import Cloupe
-    from cloupe_extract.extract import (_spot_diam_from_spatial, get_spatial_projection,
-                                        stitch_image, target_image_size)
+    from cloupe_extract.extract import (_mpp_from_index, _spot_diam_from_spatial,
+                                        get_spatial_projection, stitch_image, target_image_size)
     import logging
     logging.disable(logging.CRITICAL)
     s = C.SAMPLES["crc"]
@@ -105,8 +105,8 @@ def build(outdir, px_per_bin, dpi, zoom_center):
     cl = Cloupe(C.path(s["cloupe"]), load_csr=False)
     W, H = cl.index_block["SpatialImageTiles"][0]["Dims"]
     spot = _spot_diam_from_spatial(get_spatial_projection(cl))
-    small_size = target_image_size((W, H), spot, px_per_bin)
-    print(f"native {W}x{H} ({spot:.1f} px/bin); px_per_bin={px_per_bin} -> {small_size}", flush=True)
+    small_size = target_image_size((W, H), _mpp_from_index(cl), um_per_px)
+    print(f"native {W}x{H} ({mpp:.3f} um/px); um_per_px={um_per_px} -> {small_size}", flush=True)
     small = stitch_image(cl, target_size=small_size).convert("RGB")
     sr = Image.open(os.path.join(sp, "tissue_hires_image.png")).convert("RGB")
 
@@ -156,10 +156,11 @@ def build(outdir, px_per_bin, dpi, zoom_center):
             row.append((np.asarray(c), c.size[0] / (b[2] - b[0])))
         panels.append(row)
 
-    px_bin = [spot, spot * sw, spot * srw]
-    cols = [f"Native (.cloupe)\n{px_bin[0]:.1f} px per 8 µm bin",
-            f"Default, px_per_bin = {px_per_bin:g}\n{px_bin[1]:.1f} px per bin",
-            f"Space Ranger tissue_hires_image.png\n{px_bin[2]:.1f} px per bin"]
+    um_px = [mpp, mpp / sw, mpp / srw]
+    bin_um = 8.0                           # CRC: Space Ranger's binned .cloupe is 8 um bins
+    cols = [f"Native (.cloupe)\n{um_px[0]:.2f} µm/px · {bin_um / um_px[0]:.1f} px per 8 µm bin",
+            f"Default, um_per_px = {um_per_px:g}\n{um_px[1]:.1f} µm/px · {bin_um / um_px[1]:.1f} px per 8 µm bin",
+            f"Space Ranger tissue_hires_image.png\n{um_px[2]:.1f} µm/px · {bin_um / um_px[2]:.1f} px per 8 µm bin"]
     panel_w = 3.55
     fig, axes = plt.subplots(3, 3, figsize=(3 * panel_w + 0.5, 3 * panel_w / aspect + 1.1))
     for r in range(3):
@@ -190,18 +191,18 @@ def build(outdir, px_per_bin, dpi, zoom_center):
     fig.savefig(base + ".pdf", dpi=dpi)
     print(f"saved {base}.png and .pdf", flush=True)
     C.write_json({"native_size": [W, H], "default_size": list(small.size), "sr_hires_size": list(sr.size),
-                  "px_per_bin": {"native": px_bin[0], "default": px_bin[1], "spaceranger_hires": px_bin[2]},
+                  "um_per_px": {"native": um_px[0], "default": um_px[1], "spaceranger_hires": um_px[2]},
                   "regions_native_px": boxes, "zoom_center_default_px": [int(cx), int(cy)]}, "figure2.json")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--outdir", default=C.FIGURES)
-    ap.add_argument("--px-per-bin", type=float, default=4.0)
+    ap.add_argument("--um-per-px", type=float, default=2.0)
     ap.add_argument("--zoom-center", type=int, nargs=2, metavar=("X", "Y"))
     ap.add_argument("--dpi", type=int, default=300)
     a = ap.parse_args()
-    build(a.outdir, a.px_per_bin, a.dpi, a.zoom_center)
+    build(a.outdir, a.um_per_px, a.dpi, a.zoom_center)
 
 
 if __name__ == "__main__":

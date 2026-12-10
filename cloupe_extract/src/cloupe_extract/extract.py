@@ -16,14 +16,14 @@ Usage (library):
     read_cloupe("sample.cloupe", version_check=False)
 
     # The tissue image (include_image=True, the default) is reconstructed at
-    # ~4 output pixels per bin by default, not native resolution -- large
-    # capture areas can be multi-billion-pixel at native, a real crash risk
-    # both here and for downstream consumers. px_per_bin=None gives full
-    # native resolution; stitch_tiles(..., region=...) reconstructs just a
-    # window of it.
+    # 2 microns per pixel by default, not native resolution -- large capture
+    # areas can be multi-billion-pixel at native, a real crash risk both here
+    # and for downstream consumers. um_per_px=None gives full native
+    # resolution; stitch_tiles(..., region=...) reconstructs just a window of
+    # it.
 
 Usage (CLI):
-    python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check] [--px-per-bin=<N>|native]
+    python -m cloupe_extract.extract <cloupe_path> <outdir> [--no-version-check] [--um-per-px=<N>|native]
 
 read_cloupe() returns a CloupeData (see cloupe_extract.model); it is what
 loupe2py (Python, AnnData) and Loupe2R (R, Seurat, via reticulate) both
@@ -179,31 +179,26 @@ def check_format_version(cloupe_obj):
 # Image reconstruction
 # ---------------------------------------------------------------------------
 
-def target_image_size(img_dims, spot_diam, px_per_bin):
+def target_image_size(img_dims, mpp, um_per_px):
     """Compute the (width, height) stitch_tiles() should target for a given
-    px_per_bin request, or None for native resolution (no resize).
+    um_per_px request, or None for native resolution (no resize).
 
-    spot_diam is the caller's already-computed effective bin size in native
-    pixels (bin_px for binned-mode files, a nominal 10um-equivalent for
-    cell-segmentation-mode files, or 1.0 as a last-resort fallback -- see
-    extract_cloupe()). px_per_bin is a continuous scale factor (how many
-    output pixels should span one bin), not a literal per-bin pixel grid --
-    native bin size is itself non-integer in pixels, and the result is one
-    uniform resize applied to the whole image, not a re-tiling snapped to
-    bin boundaries.
+    mpp is the native image's microns per pixel (the file's own
+    MicronsPerPixel; see _mpp_from_index()). um_per_px is the requested
+    physical resolution, the same for every data layout (bins, cells, 55 um
+    spots); the result is one uniform resize of the whole image. None for
+    either means native resolution.
 
-    The max(1.0, ...) clamp below is load-bearing: without it, a
-    px_per_bin finer than the file's actual bin resolution would request an
-    UPSAMPLED, larger-than-native canvas, defeating the entire point of this
-    parameter. It's also what makes this a no-op (native resolution) for any
-    file whose native resolution is already coarser than the requested
-    px_per_bin -- e.g. a sample with spot_diam=1.72 under the default
-    px_per_bin=4 clamps straight back to native, not an upsampled 1.72/4 of
-    it.
+    The max(1.0, ...) clamp below is load-bearing: without it, a um_per_px
+    finer than the native image would request an UPSAMPLED,
+    larger-than-native canvas, defeating the entire point of this parameter.
+    It also makes this a no-op (native resolution) for any image whose
+    native resolution is already coarser than the request -- e.g. a 3 um/px
+    native image under the default 2 um/px stays at native.
     """
-    if not img_dims or px_per_bin is None:
+    if not img_dims or um_per_px is None or not mpp:
         return None
-    downsample_factor = max(1.0, spot_diam / px_per_bin)
+    downsample_factor = max(1.0, um_per_px / mpp)
     return (
         max(1, round(img_dims[0] / downsample_factor)),
         max(1, round(img_dims[1] / downsample_factor)),
@@ -661,9 +656,9 @@ def _unit_scale(a):
     return np.clip(out, 0.0, 1.0)
 
 
-def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.0),
+def estimate_image_memory(cloupe_path, um_per_px=(None, 0.5, 1.0, 2.0, 4.0, 8.0),
                            version_check=True):
-    """Scope tissue-image memory cost across candidate px_per_bin values,
+    """Scope tissue-image memory cost across candidate um_per_px values,
     without doing a real extraction.
 
     Opens the file with load_csr=False, which skips the only genuinely
@@ -694,18 +689,19 @@ def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.
     Parameters
     ----------
     cloupe_path : str
-    px_per_bin : iterable of (float or None)
-        Candidate resolutions to report on, in the same units as
-        extract_cloupe()'s px_per_bin. None means native (no resize).
+    um_per_px : iterable of (float or None)
+        Candidate resolutions to report on, in microns per pixel, as
+        read_cloupe()'s um_per_px. None means native (no resize).
     version_check : bool
         Same meaning as extract_cloupe()'s. Still enforced here: img_dims
-        and spot_diam come from the same sections a bad format-version
-        guess could get wrong just as easily as the heavier extraction path.
+        and microns per pixel come from the same sections a bad
+        format-version guess could get wrong just as easily as the heavier
+        extraction path.
 
     Returns
     -------
-    list of dict, one per requested px_per_bin (input order preserved), each
-    with keys: px_per_bin, image_size (width, height tuple), clamped_to_native
+    list of dict, one per requested um_per_px (input order preserved), each
+    with keys: um_per_px, image_size (width, height tuple), clamped_to_native
     (bool -- True if this candidate's request was coarser than what native
     resolution already provides, so no downsampling actually happens),
     python_peak_gb, r_reload_peak_gb.
@@ -745,11 +741,11 @@ def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.
 
     img_w, img_h = img_dims
     levels = sorted({int(k.split("/")[0]) for k in tiles})
-    spot_diam = _spot_diam_from_index(cl)
+    mpp = _mpp_from_index(cl)
 
     results = []
-    for ppb in px_per_bin:
-        target_size = target_image_size(img_dims, spot_diam, ppb)
+    for upp in um_per_px:
+        target_size = target_image_size(img_dims, mpp, upp)
         if target_size is None:
             level_w, level_h = img_w, img_h
             final_w, final_h = img_w, img_h
@@ -764,9 +760,9 @@ def estimate_image_memory(cloupe_path, px_per_bin=(None, 16.0, 8.0, 4.0, 2.0, 1.
         r_reload_peak_gb = final_w * final_h * 3 * 8 / 1e9
 
         results.append({
-            "px_per_bin": ppb,
+            "um_per_px": upp,
             "image_size": (final_w, final_h),
-            "clamped_to_native": ppb is not None and (final_w, final_h) == (img_w, img_h),
+            "clamped_to_native": upp is not None and (final_w, final_h) == (img_w, img_h),
             "python_peak_gb": python_peak_gb,
             "r_reload_peak_gb": r_reload_peak_gb,
         })
@@ -1146,13 +1142,13 @@ def get_spatial_projection(cloupe_obj, include_boundaries=False):
 
 
 def _spot_diam_from_spatial(spatial):
-    """Effective bin size in native pixels, used as the px_per_bin reference
-    scale by both extract_cloupe() and estimate_image_memory() -- factored
-    out so the two can't silently diverge. bin_size_px (binned-mode files)
-    is preferred; a nominal 10um-equivalent cell diameter (derived from
-    microns_per_pixel) is the cell-segmentation-mode fallback, since those
-    files have no fixed grid; 1.0 is the last-resort fallback when neither
-    is available (no Spatial projection and no CellSegs coordinates).
+    """Effective bin size in native pixels, reported as
+    spot_diameter_fullres. bin_size_px (binned-mode files; the spot diameter
+    for 55 um files) is preferred; a nominal 10um-equivalent cell diameter
+    (derived from microns_per_pixel) is the cell-segmentation-mode fallback,
+    since those files have no fixed grid; 1.0 is the last-resort fallback
+    when neither is available (no Spatial projection and no CellSegs
+    coordinates). Not used for the image resolution (see _mpp_from_index()).
     """
     mpp = spatial["microns_per_pixel"] if spatial else None
     bin_px = spatial["bin_size_px"] if spatial else None
@@ -1183,6 +1179,19 @@ def _spot_diam_from_index(cloupe_obj):
     return _spot_diam_from_spatial(
         {"bin_size_px": None, "microns_per_pixel": mpp} if mpp else None
     )
+
+
+def _mpp_from_index(cloupe_obj):
+    """The native tissue image's microns per pixel, from index metadata
+    alone: the Spatial projection's MicronsPerPixel (binned and 55 um spot
+    files), else the cell segmentation's (cell-segmentation files). None if
+    the file records neither (no spatial data)."""
+    for p in cloupe_obj.index_block.get("Projections", []):
+        if p.get("Name") == "Spatial" and p.get("MicronsPerPixel"):
+            return float(p["MicronsPerPixel"])
+    cell_segs = cloupe_obj.index_block.get("CellSegs") or []
+    mpp = cell_segs[0].get("MicronsPerPixel") if cell_segs else None
+    return float(mpp) if mpp else None
 
 
 # ---------------------------------------------------------------------------
@@ -1696,7 +1705,7 @@ class _Progress:
         return time.perf_counter() - self.t0
 
 
-def _count_image_tiles(cloupe_obj, img_dims, spot_diam, include_image, px_per_bin):
+def _count_image_tiles(cloupe_obj, img_dims, mpp, include_image, um_per_px):
     """How many tiles stitch_tiles() would decode for this request."""
     if not include_image:
         return 0
@@ -1705,7 +1714,7 @@ def _count_image_tiles(cloupe_obj, img_dims, spot_diam, include_image, px_per_bi
         return 0
     tiles = tile_sets[0]["Tiles"]
     levels = sorted({int(k.split("/")[0]) for k in tiles})
-    target = target_image_size(img_dims, spot_diam, px_per_bin)
+    target = target_image_size(img_dims, mpp, um_per_px)
     src_level, _, _, _ = _select_pyramid_level(
         img_dims[0], img_dims[1], levels, target_size=target
     )
@@ -1730,7 +1739,7 @@ def _format_error(cloupe_path, fmt_info, hint):
     return err
 
 
-def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=4.0,
+def read_cloupe(cloupe_path, include_image=True, version_check=True, um_per_px=2.0,
                 include_boundaries=False, layout_check=True, verbose=True,
                 extra_bytes_per_nonzero=0, extra_bytes_per_cell=0):
     """Read everything this package extracts from a .cloupe file, in memory.
@@ -1752,9 +1761,9 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         versions as `.format_info`. Pass False to proceed anyway (a warning
         is printed and recorded in CloupeData.format_info); you are then
         responsible for independently verifying the result.
-    px_per_bin : float or None
-        Tissue-image resolution as output pixels per bin; see
-        extract_cloupe(). None means full native resolution.
+    um_per_px : float or None
+        Tissue-image resolution in microns per pixel; see extract_cloupe().
+        Default 2.0. None means full native resolution.
     layout_check : bool
         If True (default), raise UnsupportedLayoutError for data layouts not
         handled correctly yet (see detect_layout()): several libraries in
@@ -1785,9 +1794,9 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     -------
     CloupeData (see cloupe_extract.model)
     """
-    if px_per_bin is not None and px_per_bin <= 0:
+    if um_per_px is not None and um_per_px <= 0:
         raise ValueError(
-            f"px_per_bin must be > 0 (or None for native resolution), got {px_per_bin}"
+            f"um_per_px must be > 0 (or None for native resolution), got {um_per_px}"
         )
     prog = _Progress(verbose)
     name = os.path.basename(cloupe_path)
@@ -1824,11 +1833,15 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
     nnz = int(mtx_meta["CSRValues"]["ArraySize"])
     n_barcodes = int(mtx_meta["BarcodeCount"])
     spot_diam = _spot_diam_from_index(light)
+    native_mpp = _mpp_from_index(light)
     img_dims = None
     for ts in light.index_block.get("SpatialImageTiles", []):
         img_dims = ts.get("Dims")
         break
-    n_tiles = _count_image_tiles(light, img_dims, spot_diam, include_image, px_per_bin)
+    if include_image and img_dims and um_per_px is not None and not native_mpp:
+        print(f"[cloupe] WARNING: {name} records no microns per pixel; the tissue image "
+              "is read at native resolution.", flush=True)
+    n_tiles = _count_image_tiles(light, img_dims, native_mpp, include_image, um_per_px)
     if is_multichannel_fluorescence(channels):
         n_tiles *= len(channels)
     is_cellseg = (not any(p["name"] == "Spatial" for p in light.projections)
@@ -1934,7 +1947,7 @@ def read_cloupe(cloupe_path, include_image=True, version_check=True, px_per_bin=
         prog.start("Stitching tissue image" + (
             f" ({len(channels)}-channel fluorescence composite)"
             if is_multichannel_fluorescence(channels) else ""))
-        target_size = target_image_size(img_dims, spot_diam, px_per_bin)
+        target_size = target_image_size(img_dims, native_mpp, um_per_px)
         img = stitch_image(cl, target_size=target_size)
         if img is None:
             prog.done(": no image tiles found (or Pillow unavailable)")
@@ -2112,7 +2125,7 @@ def write_cloupe_data(data, outdir):
     return outdir
 
 
-def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, px_per_bin=4.0):
+def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, um_per_px=2.0):
     """Extract everything from a .cloupe file into outdir as files.
 
     Equivalent to write_cloupe_data(read_cloupe(...), outdir). For use from
@@ -2135,22 +2148,22 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
         anyway: a warning is still printed and recorded in
         format_info.json, but extraction continues -- the caller is then
         responsible for independently verifying the result.
-    px_per_bin : float or None
-        Target tissue-image resolution, as output pixels per finest-grid
-        bin (or per nominal 10um cell for cell-segmentation-mode files,
-        reusing the same fallback already used for spot_diameter_fullres).
-        This is a continuous scale factor, not a literal per-bin pixel
-        grid -- native bin size is itself non-integer in pixels, and the
-        resulting downsample is one uniform resize across the whole image,
-        not a re-tiling snapped to bin boundaries. Default 4.0 keeps the
-        reconstructed image safely under both known crash thresholds
-        (Pillow's decompression-bomb guard on reload; R's double-precision
-        memory expansion) even on multi-billion-pixel capture areas, while
-        still exceeding SpaceRanger's own official hires-image convention
-        (~2.33 px/bin on a real sample checked). Pass None for full native
-        resolution, no resize -- real crash risk on large capture areas, opt
-        in deliberately. Ignored when include_image=False. Never exceeds
-        native resolution (silently clamped).
+    um_per_px : float or None
+        Target tissue-image resolution in microns per pixel, the same for
+        every data layout (Visium HD bins and cells, 55 um spots); one
+        uniform resize of the whole native image. Default 2.0: safely under
+        both known crash thresholds (Pillow's decompression-bomb guard on
+        reload; R's double-precision memory expansion) even on
+        multi-billion-pixel capture areas. Space Ranger's
+        tissue_hires_image.png is capped in pixels (6000 px on the long side
+        for Visium HD, 2000 for standard Visium), so its resolution varies
+        with the image: 0.5-5.7 um/px on the public samples checked, coarser
+        than 2 um/px on every 55 um sample and large HD captures, finer on
+        small HD captures.
+        Pass None for full native resolution, no resize -- real crash risk
+        on large capture areas, opt in deliberately. Ignored when
+        include_image=False. Never exceeds native resolution (silently
+        clamped).
 
     Returns
     -------
@@ -2163,16 +2176,16 @@ def extract_cloupe(cloupe_path, outdir, include_image=True, version_check=True, 
         If version_check is True (the default) and the file reports a
         format version combination outside _TESTED_VERSIONS.
     ValueError
-        If px_per_bin is not None and <= 0.
+        If um_per_px is not None and <= 0.
     """
-    if px_per_bin is not None and px_per_bin <= 0:
+    if um_per_px is not None and um_per_px <= 0:
         raise ValueError(
-            f"px_per_bin must be > 0 (or None for native resolution), got {px_per_bin}"
+            f"um_per_px must be > 0 (or None for native resolution), got {um_per_px}"
         )
     os.makedirs(outdir, exist_ok=True)
     try:
         data = read_cloupe(cloupe_path, include_image=include_image,
-                           version_check=version_check, px_per_bin=px_per_bin)
+                           version_check=version_check, um_per_px=um_per_px)
     except UnvalidatedFormatVersionError as err:
         # Provenance survives the refusal: the detected versions are on
         # record even though nothing was extracted.
@@ -2196,13 +2209,13 @@ if __name__ == "__main__":
     if len(sys.argv) < 3:
         print(
             "Usage: python -m cloupe_extract.extract <cloupe_path> <outdir> "
-            "[--no-version-check] [--px-per-bin=<N>|native]"
+            "[--no-version-check] [--um-per-px=<N>|native]"
         )
         sys.exit(1)
     _version_check = "--no-version-check" not in sys.argv[3:]
-    _px_per_bin = 4.0
+    _um_per_px = 2.0
     for _arg in sys.argv[3:]:
-        if _arg.startswith("--px-per-bin="):
+        if _arg.startswith("--um-per-px="):
             _val = _arg.split("=", 1)[1]
-            _px_per_bin = None if _val == "native" else float(_val)
-    extract_cloupe(sys.argv[1], sys.argv[2], version_check=_version_check, px_per_bin=_px_per_bin)
+            _um_per_px = None if _val == "native" else float(_val)
+    extract_cloupe(sys.argv[1], sys.argv[2], version_check=_version_check, um_per_px=_um_per_px)

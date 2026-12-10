@@ -1,5 +1,5 @@
 # Opt-in: real-data regression guard for the loupe2py-side half of the
-# px_per_bin / stitch_tiles() fix -- confirms cloupe_to_anndata() completes on
+# downsampled-default / stitch_tiles() fix -- confirms cloupe_to_anndata() completes on
 # a large capture area (previously a real crash: PIL.Image.open() re-loading
 # the saved PNG trips its decompression-bomb guard at native resolution) and
 # that the resulting image array is small. Not run by default (the ~7.6 GB
@@ -30,7 +30,7 @@ def test_extraction_completes_with_a_small_embedded_image(tmp_path_factory, clou
     from loupe2py import cloupe_to_anndata
 
     outdir = tmp_path_factory.mktemp("loupe2py_large_image")
-    # Default px_per_bin -- this is the point: cloupe_to_anndata() must not
+    # Default um_per_px -- this is the point: cloupe_to_anndata() must not
     # require the caller to opt into a safe resolution.
     adata = cloupe_to_anndata(cloupe_file, outdir=str(outdir), keep_files=True)
 

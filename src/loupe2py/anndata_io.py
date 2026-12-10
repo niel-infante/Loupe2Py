@@ -201,7 +201,7 @@ def cloupe_to_anndata(
     outdir=None,
     keep_files=False,
     version_check=True,
-    px_per_bin=4.0,
+    um_per_px=2.0,
     layout_check=True,
 ):
     """Import a 10x Genomics .cloupe file into a squidpy-ready AnnData object.
@@ -237,16 +237,17 @@ def cloupe_to_anndata(
         proceed anyway (a warning is still printed and recorded in
         uns['cloupe_format_info']) -- you are then responsible for
         independently verifying the result before trusting it.
-    px_per_bin : float or None
-        Target tissue-image resolution, as output pixels per finest-grid
-        bin (or per nominal 10um cell for cell-segmentation-mode files).
-        Default 4.0 keeps the reconstructed image well clear of Pillow's
-        own decompression-bomb guard even on large capture areas -- full
-        native-resolution reconstruction can be multiple billion pixels and
-        is a real crash risk, reproduced directly against a real large
-        sample. Pass None for full native resolution, no resize. Ignored
-        when include_image=False. See cloupe_extract.extract_cloupe()'s own
-        docstring for the full reasoning.
+    um_per_px : float or None
+        Target tissue-image resolution in microns per pixel, the same for
+        every data layout. Default 2.0: well clear of
+        Pillow's own decompression-bomb guard even on large capture areas --
+        full native-resolution reconstruction can be multiple billion pixels
+        and is a real crash risk, reproduced directly against a real large
+        sample. Pass None for full native resolution, no resize (or use
+        cloupe_to_spatialdata(), which reads the native image lazily).
+        Ignored when include_image=False. See
+        cloupe_extract.extract_cloupe()'s own docstring for the full
+        reasoning.
     layout_check : bool
         If True (default), raise cloupe_extract.UnsupportedLayoutError for
         data layouts not handled correctly yet: several libraries in one
@@ -275,7 +276,7 @@ def cloupe_to_anndata(
 
     data = read_cloupe(
         cloupe_path, include_image=include_image, version_check=version_check,
-        px_per_bin=px_per_bin, layout_check=layout_check,
+        um_per_px=um_per_px, layout_check=layout_check,
         extra_bytes_per_nonzero=8,  # the layers["counts"] copy
     )
     if outdir is None and keep_files:

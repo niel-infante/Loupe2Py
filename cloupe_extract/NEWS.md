@@ -2,6 +2,14 @@
 
 Work for the JBT manuscript revision; see `../improvements/paper-revision-roadmap.md`. The release number is decided at release time.
 
+## Image resolution in microns per pixel (breaking; 2026-12-10)
+
+- **`px_per_bin` is replaced by `um_per_px` (default 2.0) in `read_cloupe()`, `extract_cloupe()` and `estimate_image_memory()`; the CLI flag is `--um-per-px`.** The default image is now 2 µm per pixel for every layout, from the file's own `MicronsPerPixel` (new `_mpp_from_index()`). `px_per_bin` counted pixels per bin of the file, so the same default of 4 meant different resolutions:
+  - Visium HD 8 µm bins: 2 µm/px, unchanged (CRC: still 10,298 × 6,670 px).
+  - Cell segmentation (a nominal 10 µm cell): 2.5 µm/px, now 2.0 (Kidney: 3,580 × 4,821 → 4,475 × 6,026 px).
+  - 55 µm spots: ~16 µm/px, coarser than Space Ranger's own hires image (4.3–5.7 µm/px), now 2.0 (V1 Mouse Brain: 505 × 526 → 4,103 × 4,272 px).
+- `target_image_size(img_dims, mpp, um_per_px)` takes the native microns per pixel instead of a bin size; `estimate_image_memory()` results are keyed `um_per_px`. `spot_diameter_fullres` is unchanged.
+
 ## Standard Visium (55 µm spots) supported (roadmap Phase 4 follow-up, 2026-12-03)
 
 - **55 µm v1, CytAssist 6.5 mm (V4) and CytAssist 11 mm (V5) files now read by default, grid indices included**, which covers every standard Visium slide type. Standard barcodes don't encode the spot grid, but each slide type has one fixed barcode → (array_row, array_col) layout. On the public samples, two v1 slides agree on all 4,992 spots, as do two V4 slides, and the two types share no barcode.

@@ -1,5 +1,5 @@
 # Opt-in: real-data regression guard for the two crashes that motivated the
-# px_per_bin / stitch_tiles() fix -- Pillow's decompression-bomb guard
+# downsampled-default / stitch_tiles() fix -- Pillow's decompression-bomb guard
 # tripping on reload of a native-resolution reconstruction, and (downstream,
 # in Loupe2R) R's png::readPNG() hitting its 30 GB double-precision vector
 # memory limit. Not run by default (the ~7.6 GB .cloupe file isn't committed
@@ -43,7 +43,7 @@ def extracted(tmp_path_factory, cloupe_file):
     from cloupe_extract import extract_cloupe
 
     outdir = str(tmp_path_factory.mktemp("cloupe_extract_large_image"))
-    extract_cloupe(cloupe_file, outdir, include_image=True)  # default px_per_bin -- this is the point
+    extract_cloupe(cloupe_file, outdir, include_image=True)  # default um_per_px -- this is the point
     return outdir
 
 
@@ -90,7 +90,7 @@ def test_native_opt_out_reproduces_full_resolution(tmp_path_factory, cloupe_file
     from cloupe_extract import extract_cloupe
 
     outdir = str(tmp_path_factory.mktemp("cloupe_extract_native"))
-    extract_cloupe(cloupe_file, outdir, include_image=True, px_per_bin=None)
+    extract_cloupe(cloupe_file, outdir, include_image=True, um_per_px=None)
 
     with open(os.path.join(outdir, "scalefactors_json.json")) as f:
         sf = json.load(f)
@@ -99,7 +99,7 @@ def test_native_opt_out_reproduces_full_resolution(tmp_path_factory, cloupe_file
 
     # Confirm the actual saved file is native-resolution -- don't load it
     # through Pillow's normal decompression-bomb-guarded path (that's
-    # exactly the crash px_per_bin=None deliberately opts back into); just
+    # exactly the crash um_per_px=None deliberately opts back into); just
     # check the file's declared IHDR dimensions directly.
     with open(os.path.join(outdir, "tissue_hires_image.png"), "rb") as f:
         header = f.read(33)

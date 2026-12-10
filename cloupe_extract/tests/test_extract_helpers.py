@@ -15,6 +15,7 @@ from cloupe_extract.extract import (
     _polygon_centroid,
     _ragged_polygon_centroids,
     _select_pyramid_level,
+    _mpp_from_index,
     _spot_diam_from_index,
     _spot_diam_from_spatial,
     check_format_version,
@@ -745,50 +746,80 @@ def test_stitch_tiles_region_outside_image_raises():
 
 
 # ---------------------------------------------------------------------------
-# target_image_size() -- the pure px_per_bin -> (width, height) computation
-# extract_cloupe() uses to drive stitch_tiles()'s target_size.
+# target_image_size() -- the pure um_per_px -> (width, height) computation
+# read_cloupe() uses to drive stitch_tiles()'s target_size.
 # ---------------------------------------------------------------------------
 
-def test_target_image_size_none_px_per_bin_means_native():
-    assert target_image_size((1000, 500), spot_diam=29.23, px_per_bin=None) is None
+def test_target_image_size_none_um_per_px_means_native():
+    assert target_image_size((1000, 500), mpp=0.2737, um_per_px=None) is None
 
 
 def test_target_image_size_none_img_dims_means_native():
-    assert target_image_size(None, spot_diam=29.23, px_per_bin=4.0) is None
+    assert target_image_size(None, mpp=0.2737, um_per_px=2.0) is None
+
+
+def test_target_image_size_unknown_mpp_means_native():
+    assert target_image_size((1000, 500), mpp=None, um_per_px=2.0) is None
 
 
 def test_target_image_size_default_downsamples_proportionally():
-    w, h = target_image_size((75250, 48740), spot_diam=29.229, px_per_bin=4.0)
-    # downsample_factor = 29.229/4 = 7.307; matches within rounding.
-    assert abs(w - 75250 / (29.229 / 4.0)) <= 1
-    assert abs(h - 48740 / (29.229 / 4.0)) <= 1
-    assert w < 75250 and h < 48740  # genuinely smaller than native
+    # CRC: native 0.2737 um/px; 2 um/px is a 7.31x downsample (the same image
+    # the old default of 4 px per 8 um bin gave).
+    w, h = target_image_size((75250, 48740), mpp=0.2737, um_per_px=2.0)
+    assert abs(w - 75250 / (2.0 / 0.2737)) <= 1
+    assert abs(h - 48740 / (2.0 / 0.2737)) <= 1
+
+
+def test_target_image_size_is_the_same_physical_resolution_for_every_layout():
+    # Same 2 um/px whatever the file's native scale (HD ~0.27, 55 um v1 ~0.73).
+    for mpp, dims in ((0.2737, (75250, 48740)), (0.7267, (11291, 11757)), (0.2966, (35976, 31762))):
+        w, _ = target_image_size(dims, mpp=mpp, um_per_px=2.0)
+        assert abs(dims[0] * mpp / w - 2.0) < 0.01
 
 
 def test_target_image_size_clamps_when_native_already_coarser_than_request():
-    # Real case found against this project's own checked-in regression
-    # fixture: spot_diam=1.72 (native bin already < 4 px), so px_per_bin=4
-    # must NOT upsample -- must return native size unchanged.
+    # Native 3 um/px, asked for 2 um/px: must NOT upsample.
     dims = (2000, 1000)
-    w, h = target_image_size(dims, spot_diam=1.72, px_per_bin=4.0)
+    w, h = target_image_size(dims, mpp=3.0, um_per_px=2.0)
     assert (w, h) == dims
 
 
 def test_target_image_size_never_returns_less_than_one_pixel():
-    w, h = target_image_size((10, 10), spot_diam=29.23, px_per_bin=0.001)
+    w, h = target_image_size((10, 10), mpp=0.27, um_per_px=1e6)
     assert w >= 1 and h >= 1
 
 
 # ---------------------------------------------------------------------------
-# extract_cloupe() -- px_per_bin validation (checked before any file I/O,
+# extract_cloupe() -- um_per_px validation (checked before any file I/O,
 # so no Cloupe fake is needed to exercise it)
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("bad_value", [0, -1, -0.5])
-def test_extract_cloupe_rejects_non_positive_px_per_bin(bad_value):
+def test_extract_cloupe_rejects_non_positive_um_per_px(bad_value):
     with tempfile.TemporaryDirectory() as outdir:
-        with pytest.raises(ValueError, match="px_per_bin"):
-            extract_cloupe("does-not-exist.cloupe", outdir, px_per_bin=bad_value)
+        with pytest.raises(ValueError, match="um_per_px"):
+            extract_cloupe("does-not-exist.cloupe", outdir, um_per_px=bad_value)
+
+
+# ---------------------------------------------------------------------------
+# _mpp_from_index() -- native microns per pixel from index metadata
+# ---------------------------------------------------------------------------
+
+def test_mpp_from_index_spatial_projection():
+    cl = _FakeCloupe(header={}, index_block={
+        "Projections": [{"Name": "UMAP"}, {"Name": "Spatial", "MicronsPerPixel": 0.2737}]})
+    assert _mpp_from_index(cl) == 0.2737
+
+
+def test_mpp_from_index_cellseg():
+    cl = _FakeCloupe(header={}, index_block={
+        "Projections": [{"Name": "UMAP"}], "CellSegs": [{"MicronsPerPixel": 0.2739}]})
+    assert _mpp_from_index(cl) == 0.2739
+
+
+def test_mpp_from_index_none_without_spatial_data():
+    cl = _FakeCloupe(header={}, index_block={"Projections": [{"Name": "UMAP"}]})
+    assert _mpp_from_index(cl) is None
 
 
 # ---------------------------------------------------------------------------
@@ -863,7 +894,7 @@ def test_spot_diam_falls_back_to_one_when_nothing_available():
 
 class _FakeCloupeImageEstimate(_FakeCloupe):
     """Fake supporting exactly what estimate_image_memory() touches: format
-    version fields, a Spatial projection (for spot_diam), and the tile
+    version fields, a Spatial projection (for MicronsPerPixel), and the tile
     pyramid's index metadata -- never actual tile pixel bytes. read_block()
     deliberately raises if called at all, since a call would mean this
     "cheap" function accidentally decoded pixel data.
@@ -904,38 +935,38 @@ def test_estimate_image_memory_never_touches_tile_bytes(monkeypatch):
     fake = _FakeCloupeImageEstimate(img_dims=(75250, 48740), tile_levels=[3, 4, 5, 6])
     monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
     results = estimate_image_memory("fake.cloupe")
-    assert len(results) == 6  # default px_per_bin has 6 candidates
+    assert len(results) == 6  # default um_per_px has 6 candidates
 
 
 def test_estimate_image_memory_native_is_uncapped_and_largest(monkeypatch):
     fake = _FakeCloupeImageEstimate(img_dims=(75250, 48740), tile_levels=[3, 4, 5, 6])
     monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
-    results = {r["px_per_bin"]: r for r in estimate_image_memory("fake.cloupe")}
+    results = {r["um_per_px"]: r for r in estimate_image_memory("fake.cloupe")}
 
     native = results[None]
     assert native["image_size"] == (75250, 48740)
     assert not native["clamped_to_native"]  # None means "asked for native", not "clamped to it"
 
-    default = results[4.0]
+    default = results[2.0]
     assert default["image_size"][0] < native["image_size"][0]
     assert default["r_reload_peak_gb"] < native["r_reload_peak_gb"]
 
 
-def test_estimate_image_memory_lower_px_per_bin_uses_less_memory(monkeypatch):
+def test_estimate_image_memory_coarser_um_per_px_uses_less_memory(monkeypatch):
     fake = _FakeCloupeImageEstimate(img_dims=(75250, 48740), tile_levels=[3, 4, 5, 6])
     monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
-    results = estimate_image_memory("fake.cloupe", px_per_bin=(16.0, 4.0, 1.0))
+    results = estimate_image_memory("fake.cloupe", um_per_px=(1.0, 2.0, 8.0))
 
     r_reload = [r["r_reload_peak_gb"] for r in results]
-    assert r_reload == sorted(r_reload, reverse=True)  # 16 -> 4 -> 1 strictly shrinks
+    assert r_reload == sorted(r_reload, reverse=True)  # 1 -> 2 -> 8 um/px strictly shrinks
 
 
 def test_estimate_image_memory_clamps_when_native_already_coarser_than_request(monkeypatch):
-    fake = _FakeCloupeImageEstimate(img_dims=(2000, 1000), tile_levels=[0], bin_size_px=1.72)
+    fake = _FakeCloupeImageEstimate(img_dims=(2000, 1000), tile_levels=[0], mpp=3.0)
     monkeypatch.setattr(extract_module, "Cloupe", lambda path, load_csr=False: fake)
-    results = {r["px_per_bin"]: r for r in estimate_image_memory("fake.cloupe", px_per_bin=(4.0,))}
-    assert results[4.0]["clamped_to_native"] is True
-    assert results[4.0]["image_size"] == (2000, 1000)
+    results = {r["um_per_px"]: r for r in estimate_image_memory("fake.cloupe", um_per_px=(2.0,))}
+    assert results[2.0]["clamped_to_native"] is True
+    assert results[2.0]["image_size"] == (2000, 1000)
 
 
 def test_estimate_image_memory_raises_on_unvalidated_version(monkeypatch):

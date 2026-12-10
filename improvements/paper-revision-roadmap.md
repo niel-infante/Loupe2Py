@@ -502,6 +502,15 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
     the tools now pass labels in memory and never through a CSV.
   - The measurement is in `paper/results/table1b_python.json`
     (`pandas_default_reads_as_missing`); the supplement's claim 10 shows the plain-text reading.
+- **Code changes found while writing (done before Phase 6's pin):**
+  - 2026-12-10: the default image resolution is now `um_per_px = 2` (2 µm per pixel) for every
+    layout, replacing `px_per_bin = 4`. The old default was 2 µm/px only on 8 µm HD bins; it was
+    2.5 µm/px on cell segmentation and ~16 µm/px on 55 µm spots, coarser than Space Ranger's
+    hires image there. Figure 2 titles now give µm/px and px per 8 µm bin (the reviewer asked
+    for px per bin). Table 2's Kidney "with image" rows need the re-run (its image is now
+    4,475 × 6,026 px, was 3,580 × 4,821). Space Ranger's hires image is capped in pixels, so it
+    is finer than 2 µm/px on small captures (Mouse Ovary 0.51, HD breast IF 1.41 µm/px): don't
+    claim the default beats it everywhere.
 
 ## Dependency graph and timing
 
