@@ -55,7 +55,7 @@ The image is read from the `.cloupe` file on demand, so keep the file where it i
 
 ## Supported data
 
-Tested against public 10x Genomics samples, each compared with Space Ranger's own output for the same run (full count matrix, barcodes, positions, grid indices, spot/bin size, UMAP, clusterings). Details and numbers: [`improvements/paper-revision-roadmap.md`](improvements/paper-revision-roadmap.md), Phase 4.
+Tested against public 10x Genomics samples, each compared with Space Ranger's own output for the same run (full count matrix, barcodes, positions, grid indices, spot/bin size, UMAP, clusterings). Details and numbers: Supplementary Table S1 of the paper ([`paper/results/tableS1.md`](paper/results/tableS1.md)), regenerated from the public data by `paper/run_all.sh`.
 
 | Data | Status | Checked on (public sample, Space Ranger) |
 |---|---|---|
@@ -65,9 +65,10 @@ Tested against public 10x Genomics samples, each compared with Space Ranger's ow
 | Visium HD with multichannel immunofluorescence (16-bit) | **Supported**: everything exact; the image is the colour composite Loupe Browser shows | Human Breast Cancer FFPE, 3.1.2 |
 | Large Visium HD (11 mm, 1.3 M cells, 773 M nonzero counts) | **Reads**: `cloupe_to_anndata()` 1.5 min, 14 GB peak memory; `cloupe_to_seurat()` 4–5 min, 21 GB, including all cell polygons (M1 Pro laptop, 32 GB RAM) | Human Colon Cancer Fresh Frozen, 4.1.0 |
 | Standard Visium, 55 µm spots: v1 slides (H&E, FFPE IF), CytAssist 6.5 mm (V4) and 11 mm (V5) slides, gene and gene + protein | **Supported**: everything exact, including `array_row`/`array_col`. Standard barcodes don't encode the spot grid, but each slide type has one fixed barcode → grid layout; it comes from a table built from one public sample per type, and another sample of each type was held out to validate it. That covers every standard Visium slide type; a file whose barcodes match no table is refused (`UnsupportedLayoutError`) | Adult Mouse Brain 1.1.0 and Mouse Brain FFPE IF 1.3.0 (v1); CytAssist Human Breast Cancer FFPE 2.0.0, and with protein 2.1.0 (V4); CytAssist 11 mm Human Kidney FFPE and Human Lung Cancer FFPE, 2.0.1 (V5) |
+| Loupe Browser annotations (cell tracks, renamed clusters) | **Supported**: labels identical to Loupe Browser's own CSV export, including commas, quotes, unicode, `NA`/`TRUE` and leading/trailing spaces. Saved filters and gene lists are stored in the file but not imported | Mouse Ovary cell segmentation (4.1.0), annotated in Loupe Browser 9.1.0 |
 | `spaceranger aggr` (several libraries in one file) | **Refused** (`UnsupportedLayoutError`): only one image and spatial frame would be read. aggr doesn't support Visium HD | — |
 | Xenium | **Not applicable**: Xenium Onboard Analysis writes no `.cloupe` file | — |
-| Single-cell (Cell Ranger) `.cloupe` | Not tested | — |
+| Single-cell (Cell Ranger) `.cloupe` | **Not supported yet**: in a scoping test the count matrices of Cell Ranger 3.0 and 6.1, ATAC 2.0 and ARC 2.0 files read exactly, but the objects are still built as spatial ones and most of these files' format versions are refused. See [`improvements/cellranger-nonspatial.md`](https://github.com/niel-infante/Loupe2Py/blob/main/improvements/cellranger-nonspatial.md) | pbmc_1k_v3, pbmc_1k_protein_v3, 10k_PBMC_3p_nextgem_Chromium_X, atac_pbmc_500_nextgem, pbmc_granulocyte_sorted_3k (not validated) |
 
 Files with internal format versions outside the tested set are refused before anything is read (`UnvalidatedFormatVersionError`; see [Limitations](#limitations--risks)).
 

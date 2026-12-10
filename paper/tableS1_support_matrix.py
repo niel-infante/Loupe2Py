@@ -1,6 +1,7 @@
 """Supplementary Table S1: which .cloupe files the tools support, with evidence.
 
-    python paper/tableS1_support_matrix.py   -> results/tableS1.json, tableS1.md, tableS1.tsv
+    python paper/tableS1_support_matrix.py            -> results/tableS1.json, tableS1.md, tableS1.tsv
+    python paper/tableS1_support_matrix.py --render   re-render .md/.tsv from tableS1.json (no data)
 
 For every public sample (paper/datasets.tsv): what the file holds and which
 format versions (survey_cloupe.py); whether read_cloupe() accepts it with its
@@ -64,6 +65,41 @@ ENTRIES = [
      f"{P4}/CytAssist_11mm_FFPE_Human_Lung_Cancer/CytAssist_11mm_FFPE_Human_Lung_Cancer_cloupe.cloupe",
      f"{P4}/CytAssist_11mm_FFPE_Human_Lung_Cancer/official"),
 ]
+
+# Where each sample comes from: (10x dataset ID, the 10x dataset page). All CC BY 4.0.
+_CDN = "https://cf.10xgenomics.com/samples/spatial-exp"
+SOURCES = {
+    "crc": ("Visium_HD_Human_Colon_Cancer",
+            "https://www.10xgenomics.com/datasets/visium-hd-cytassist-gene-expression-libraries-of-human-crc"),
+    "kidney": ("Visium_HD_Human_Kidney_FFPE",
+               "https://www.10xgenomics.com/datasets/visium-hd-cytassist-gene-expression-libraries-human-kidney-ffpe"),
+    "ovary_bins": ("Visium_HD_3prime_Mouse_Ovary",
+                   "https://www.10xgenomics.com/datasets/visium-hd-three-prime-mouse-ovary-fresh-frozen"),
+    "ovary_cells": ("Visium_HD_3prime_Mouse_Ovary",
+                    "https://www.10xgenomics.com/datasets/visium-hd-three-prime-mouse-ovary-fresh-frozen"),
+    "hd_breast_if": ("Visium_HD_Human_Breast_Cancer_FFPE",
+                     "https://www.10xgenomics.com/datasets/visium-hd-cytassist-gene-expression-libraries-human-breast-cancer-ffpe-if"),
+    "colon_11mm": ("Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen",
+                   "https://www.10xgenomics.com/datasets/visium-hd-cytassist-11mm-human-colon-cancer-HE"),
+    "v1_brain": ("V1_Adult_Mouse_Brain",
+                 "https://www.10xgenomics.com/datasets/mouse-brain-section-coronal-1-standard-1-1-0"),
+    "v1_ffpe_if": ("Visium_FFPE_Mouse_Brain_IF",
+                   "https://www.10xgenomics.com/datasets/adult-mouse-brain-if-stained-ffpe-1-standard-1-3-0"),
+    # TODO: dataset page not yet found; this is the sample's download directory.
+    "cytassist": ("CytAssist_FFPE_Human_Breast_Cancer",
+                  f"{_CDN}/2.0.0/CytAssist_FFPE_Human_Breast_Cancer/"),
+    "cytassist_protein": ("CytAssist_FFPE_Protein_Expression_Human_Breast_Cancer",
+                          "https://www.10xgenomics.com/datasets/gene-and-protein-expression-library-of-human-breast-cancer-cytassist-ffpe-2-standard"),
+    "cytassist_11mm_kidney": ("CytAssist_11mm_FFPE_Human_Kidney",
+                              "https://www.10xgenomics.com/datasets/human-kidney-11-mm-capture-area-ffpe-2-standard"),
+    "cytassist_11mm_lung": ("CytAssist_11mm_FFPE_Human_Lung_Cancer",
+                            "https://www.10xgenomics.com/datasets/human-lung-cancer-11-mm-capture-area-ffpe-2-standard"),
+}
+
+
+def _md_cell(s):
+    """A markdown table cell: escape the pipes in text like 'max |Δ|'."""
+    return str(s).replace("|", "\\|")
 
 
 def key_sample(rel):
@@ -179,6 +215,10 @@ def summarize(r):
 
 
 def main(argv):
+    if "--render" in argv:
+        with open(os.path.join(C.RESULTS, "tableS1.json")) as f:
+            render(json.load(f))
+        return
     keys = set(argv) or None
     results = []
     for e in ENTRIES:
@@ -198,9 +238,21 @@ def main(argv):
         print(f"   {r['summary']['status']}: {'; '.join(r['summary']['evidence'])}", flush=True)
         results.append(r)
     C.write_json(results, "tableS1.json")
-    hdr = ["Data type", "Public sample", "Space Ranger", ".cloupe (GB)", "Default behaviour", "Evidence vs official output"]
-    rows = [[r["data_type"], r["sample"], r["spaceranger"], f"{r.get('size_gb', '')}",
-             r["summary"]["status"], "; ".join(r["summary"]["evidence"]) or "—"] for r in results]
+    render(results)
+
+
+def render(results):
+    """Write tableS1.tsv and tableS1.md from the per-sample results."""
+    hdr = ["Data type", "Public sample", "Space Ranger Version", "Source", "Default behavior",
+           "Evidence vs official output"]
+    rows, md_rows = [], []
+    for r in results:
+        sid, url = SOURCES[r["key"]]
+        cells = [r["data_type"], r["sample"], r["spaceranger"], None, r["summary"]["status"],
+                 "; ".join(r["summary"]["evidence"]) or "—"]
+        rows.append(cells[:3] + [f"{sid} {url}"] + cells[4:])
+        md_rows.append([_md_cell(c) for c in cells[:3]] + [f"[{sid}]({url})"]
+                       + [_md_cell(c) for c in cells[4:]])
     import csv
     with open(os.path.join(C.RESULTS, "tableS1.tsv"), "w", newline="") as f:
         w = csv.writer(f, delimiter="\t")
@@ -208,11 +260,12 @@ def main(argv):
         w.writerows(rows)
     md = ["**Supplementary Table S1.** Support matrix: public 10x Genomics .cloupe files read with "
           "cloupe_extract's default checks, and concordance with Space Ranger's own output for the "
-          "same run (measured with the checks off, so refused files are characterised too).", "",
+          "same run (measured with the checks off, so refused files are characterized too).", "",
           "| " + " | ".join(hdr) + " |", "|" + "---|" * len(hdr)]
-    md += ["| " + " | ".join(x) + " |" for x in rows]
-    md += ["", "Concordance is measured with both checks off, so a refused file would still be "
-           "characterised. 55 µm spot barcodes do not encode their grid position, but each slide type "
+    md += ["| " + " | ".join(x) + " |" for x in md_rows]
+    md += ["", "Source: the 10x Genomics dataset (ID and page); all are licensed CC BY 4.0. "
+           "Concordance is measured with both checks off, so a refused file would still be "
+           "characterized. 55 µm spot barcodes do not encode their grid position, but each slide type "
            "has one fixed barcode → grid layout. cloupe_extract reads it from a table built from ONE "
            "public sample of that type (Visium v1: V1_Adult_Mouse_Brain; CytAssist 6.5 mm V4: "
            "CytAssist_FFPE_Human_Breast_Cancer; CytAssist 11 mm V5: CytAssist_11mm_FFPE_Human_Kidney); "

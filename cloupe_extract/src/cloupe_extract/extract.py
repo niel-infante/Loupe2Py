@@ -105,7 +105,8 @@ from .model import CellBoundaries, CloupeData, Labels
 # genuine format bump), but it does mean passing the guard is NOT evidence
 # that a given SpaceRanger version was ever validated; only real paired-
 # output concordance is. SpaceRanger versions actually validated so far:
-# 3.0.0, 4.0.1, 4.1.0 (see each package's CLAUDE.md for what was checked).
+# 1.1.0, 1.3.0, 2.0.0, 2.0.1, 2.1.0, 3.1.2, 4.0.1, 4.1.0 on public 10x samples
+# (paper/results/tableS1.md); 3.0.0 only on in-house paired data.
 _TESTED_VERSIONS = {
     # 9.0.0/8.0.0: Visium HD (Space Ranger 3.1.2-4.1.0). 4.1.0/5.1.0/6.2.0/6.4.0/
     # 6.5.0: 55 um Visium v1 and CytAssist 6.5/11 mm (Space Ranger 1.1.0, 1.3.0,
