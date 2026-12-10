@@ -4,7 +4,7 @@ under /usr/bin/time -l; prints one RESULT line.
     python bench_py.py <case> <sample>
 
 Cases (sample = crc | kidney):
-  loupe2py              cloupe_to_anndata(<.cloupe>)                  image at 4 px/bin
+  loupe2py              cloupe_to_anndata(<.cloupe>)                  image at 2 um per pixel
   loupe2py_noimage      cloupe_to_anndata(<.cloupe>, include_image=False)
   loupe2py_spatialdata  cloupe_to_spatialdata(<.cloupe>)              lazy image pyramid; polygons
   scanpy_h5             scanpy.read_10x_h5(<filtered .h5>) + positions into obsm['spatial']

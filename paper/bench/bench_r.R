@@ -5,7 +5,7 @@
 #   Rscript bench_r.R <case> <sample>
 #
 # Cases (sample = crc | kidney):
-#   loupe2r           cloupe_to_seurat(<.cloupe>)   image at 4 px/bin; polygons for cells
+#   loupe2r           cloupe_to_seurat(<.cloupe>)   image at 2 um per pixel; polygons for cells
 #   loupe2r_noimage   cloupe_to_seurat(<.cloupe>, include_image = FALSE)
 #   seurat_load10x    Load10X_Spatial(<outs>, bin.size = 8)            (binned)
 #                     Load10X_Spatial(<outs>, bin.size = "polygons")   (cells)

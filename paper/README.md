@@ -12,7 +12,7 @@ pip install scanpy spatialdata-io tifffile zarr h5py pyarrow shapely matplotlib
 
 export PYTHON=$(which python) RETICULATE_PYTHON=$(which python)
 export LOUPE_PAPER_DATA=/path/with/75GB/free      # default: paper/data
-paper/run_all.sh                                   # SKIP_BENCHMARK=1 to skip Table 2
+paper/run_all.sh                                   # SKIP_BENCHMARK=1 to skip Table 2 and the image benchmark
 ```
 
 ## What makes what
@@ -22,6 +22,7 @@ paper/run_all.sh                                   # SKIP_BENCHMARK=1 to skip Ta
 | `results/table1.md`, `.tsv` (Table 1) | `table1_concordance.py` → `table1_python.json`; `table1_concordance.R` → `table1_r.json`; `table1_render.py` | CRC, Kidney | ~10 min |
 | `results/table2.md`, `.tsv`, `table2_raw.tsv` (Table 2) | `table2_benchmark.sh` (runs `bench/bench_py.py`, `bench/bench_r.R`); `table2_render.py` | CRC, Kidney | ~1 h |
 | `results/tableS1.md`, `.tsv`, `.json` (Supplementary Table S1) | `tableS1_support_matrix.py` (uses `survey_cloupe.py`, `concordance_check.py`, `registration_check.py`) | all samples | ~10 min |
+| `results/image_benchmark.md`, `.tsv`, `image_benchmark_raw.tsv` (full-resolution image cost, Results text) | `image_benchmark.sh` (runs `bench/bench_image.py`); `image_benchmark_render.py` | CRC, Kidney | ~6 min |
 | `figures/figure1.png`, `.pdf`; `results/figure1.json` | `figure1.py` | CRC + source image | ~30 s |
 | `figures/figure2.png`, `.pdf`; `results/figure2.json` | `figure2.py` | CRC | ~1 min |
 | `env/python-packages.txt`, `env/R-sessionInfo.txt` | `env/capture.sh` | — | seconds |

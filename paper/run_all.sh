@@ -11,7 +11,8 @@
 #   RETICULATE_PYTHON  the Python Loupe2R should use (normally = PYTHON)
 #   LOUPE2R_SRC        optional: load Loupe2R from a source checkout
 #   SKIP_DOWNLOAD=1    data already in place
-#   SKIP_BENCHMARK=1   skip Table 2 (about an hour; run it on an idle machine)
+#   SKIP_BENCHMARK=1   skip Table 2 and the image benchmark (about an hour;
+#                      run them on an idle machine)
 # Written for bash 3.2 (macOS /bin/bash).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -45,5 +46,6 @@ step "Figure 1"                     "$PYTHON" "$HERE/figure1.py"
 step "Figure 2"                     "$PYTHON" "$HERE/figure2.py"
 if [ "${SKIP_BENCHMARK:-0}" != 1 ]; then
   step "Table 2 (benchmark)"        bash "$HERE/table2_benchmark.sh"
+  step "Image benchmark"            bash "$HERE/image_benchmark.sh"
 fi
 echo; echo "All outputs: $HERE/results and $HERE/figures"
