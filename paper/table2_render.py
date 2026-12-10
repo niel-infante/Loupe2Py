@@ -29,6 +29,9 @@ READERS = [  # (case, front end, call, what it returns)
     ("spatialdata_io", "Python", "spatialdata-io `visium_hd({sdio})`", "counts, positions, image{poly}"),
 ]
 
+OURS = ".cloupe (ours)"
+STANDARD = "Space Ranger files"
+
 # Space Ranger bundles as 10x distributes them, for context.
 BUNDLES = {
     "crc": ("binned_outputs.tar.gz (2, 8 and 16 µm bins)", 15_912_158_814),
@@ -71,21 +74,23 @@ def main():
         s = C.SAMPLES[key]
         cells = s["positions"] is None
         for case, lang, call, what in READERS:
+            src = OURS if case.startswith("loupe2") else STANDARD
             if (key, case) not in med.index:
                 if ((failed["sample"] == key) & (failed["case"] == case)).any():
-                    rows.append([s["title"], lang, call, "", "failed", "", "", "", ""])
+                    rows.append([s["title"], lang, src, call, "", "", "failed", "", "", "", ""])
                 continue
             m = med.loc[(key, case)]
-            size = sum(os.path.getsize(C.path(f)) for f in input_files(case, s))
+            files = input_files(case, s)
+            size = sum(os.path.getsize(C.path(f)) for f in files)
             call_f = call.format(lsize='bin.size = "polygons"' if cells else "bin.size = 8",
                                  sdio="load_segmentations_only=True" if cells else "bin_size=8",
                                  plus="" if cells else " + positions")
             what_f = what.format(poly=", polygons" if cells else "",
                                  pos="" if cells else ", positions")
             peak = m["peak"] if pd.notna(m["peak"]) else m["rss"]
-            rows.append([f"{s['title']} ({s['mode'].replace(' um', ' µm')})", lang, call_f, what_f,
-                         gb(size), f"{m['load_s']:.1f}", f"{m['wall_s']:.1f}", gb(peak), int(m["runs"])])
-    hdr = ["Sample", "Language", "Reader", "Returns", "Input (GB)", "Load (s)", "Process wall (s)",
+            rows.append([f"{s['title']} ({s['mode'].replace(' um', ' µm')})", lang, src, call_f, what_f,
+                         len(files), gb(size), f"{m['load_s']:.1f}", f"{m['wall_s']:.1f}", gb(peak), int(m["runs"])])
+    hdr = ["Sample", "Language", "Input", "Reader", "Returns", "Files read", "Input (GB)", "Load (s)", "Process wall (s)",
            "Peak memory (GB)", "Runs"]
     with open(os.path.join(C.RESULTS, "table2.tsv"), "w", newline="") as f:
         w = csv.writer(f, delimiter="\t")
@@ -100,8 +105,10 @@ def main():
         samp = r[0] if r[0] != last else ""
         last = r[0]
         lines.append("| " + " | ".join([samp] + [str(x) for x in r[1:-1]]) + " |")
-    lines += ["", "Input: bytes of the files each reader needs (the .cloupe; or the Space Ranger files "
-              "it opens, including `" + "*_feature_slice.h5` for spatialdata-io, which requires it). "
+    lines += ["", f"Input: \"{OURS}\" rows test Loupe2R/Loupe2Py, which read the single .cloupe "
+              f"file; \"{STANDARD}\" rows are standard readers of Space Ranger's output files for the "
+              "same run, shown for comparison. Files read and Input (GB): the files each reader opens, and their total size "
+              "(for spatialdata-io this includes `" + "*_feature_slice.h5`, which it requires). "
               "For context, 10x distributes the Space Ranger output as "
               + "; ".join(f"{C.SAMPLES[k]['title']}: {v[0]}, {gb(v[1])} GB"
                           for k, v in BUNDLES.items() if k in set(raw["sample"])) + ". "
