@@ -25,6 +25,7 @@ paper/run_all.sh                                   # SKIP_BENCHMARK=1 to skip Ta
 | `results/image_benchmark.md`, `.tsv`, `image_benchmark_raw.tsv` (full-resolution image cost, Results text) | `image_benchmark.sh` (runs `bench/bench_image.py`); `image_benchmark_render.py` | CRC, Kidney | ~6 min |
 | `figures/figure1.png`, `.pdf`; `results/figure1.json` | `figure1.py` | CRC + source image | ~30 s |
 | `figures/figure2.png`, `.pdf`; `results/figure2.json` | `figure2.py` | CRC | ~1 min |
+| `figures/figure3.png`, `.pdf` (Table 2 as grouped bars) | `figure3.py` | `results/table2_raw.tsv` | seconds |
 | `env/python-packages.txt`, `env/R-sessionInfo.txt` | `env/capture.sh` | — | seconds |
 
 \* On the machine below, data already downloaded.

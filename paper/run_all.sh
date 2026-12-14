@@ -47,5 +47,6 @@ step "Figure 2"                     "$PYTHON" "$HERE/figure2.py"
 if [ "${SKIP_BENCHMARK:-0}" != 1 ]; then
   step "Table 2 (benchmark)"        bash "$HERE/table2_benchmark.sh"
   step "Image benchmark"            bash "$HERE/image_benchmark.sh"
+  step "Figure 3"                   "$PYTHON" "$HERE/figure3.py"
 fi
 echo; echo "All outputs: $HERE/results and $HERE/figures"
