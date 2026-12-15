@@ -26,6 +26,7 @@ paper/run_all.sh                                   # SKIP_BENCHMARK=1 to skip Ta
 | `figures/figure1.png`, `.pdf`; `results/figure1.json` | `figure1.py` | CRC + source image | ~30 s |
 | `figures/figure2.png`, `.pdf`; `results/figure2.json` | `figure2.py` | CRC | ~1 min |
 | `figures/figure3.png`, `.pdf` (Table 2 as grouped bars) | `figure3.py` | `results/table2_raw.tsv` | seconds |
+| `figures/figure3_dumbbell.png`, `_linear.png` (alternatives: dumbbell, log / linear axis) | `figure3_dumbbell.py [--linear]` | `results/table2_raw.tsv` | seconds |
 | `env/python-packages.txt`, `env/R-sessionInfo.txt` | `env/capture.sh` | — | seconds |
 
 \* On the machine below, data already downloaded.
