@@ -146,6 +146,40 @@
    "pandas_default_reads_as_missing": 0
   },
   {
+   "export_file": "New Group_exclude.csv",
+   "track": "New Group",
+   "column": "New Group",
+   "exported_rows": 1430,
+   "labelled": 1430,
+   "includes_unlabelled": false,
+   "labels": [
+    "Drawn Cluster",
+    "hi"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  },
+  {
+   "export_file": "New Group_resave.csv",
+   "track": "New Group",
+   "column": "New Group",
+   "exported_rows": 28556,
+   "labelled": 1430,
+   "includes_unlabelled": true,
+   "labels": [
+    "Drawn Cluster",
+    "hi"
+   ],
+   "label_mismatches": 0,
+   "missing_set_identical": true,
+   "barcodes_not_in_cloupe": 0,
+   "identical": true,
+   "pandas_default_reads_as_missing": 0
+  },
+  {
    "export_file": "TRUE.csv",
    "track": "TRUE",
    "column": "TRUE",

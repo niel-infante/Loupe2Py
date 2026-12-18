@@ -426,6 +426,9 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
     by hand in Loupe Browser 9.1.0 with hostile labels (comma, quotes, back quotes, leading and trailing
     spaces, `NA`, `TRUE`, a track named `"`, Unicode, 2 renamed clusters, a group from a filter).
     All 7 Loupe Browser CSV exports match both front ends for every cell, unlabelled cells included.
+    - 2026-12-18: moved to **Supplementary Table S3** (one sentence in Results). Added `New Group`, cells
+      selected by drawing on the tissue (2 clusters, 1,430 cells), exported with and without unlabelled cells:
+      all 9 exports (8 tracks) match both front ends.
     - **Findings:** renamed clusters are a separate track, `<clustering> (Override)`. Saving in Loupe
       Browser 9.1.0 kept the format versions, so the version guard accepts the file. Loupe Browser also
       saved `BoolFilters`, `GeneLists` and `SpatialImageSettings`, which are not imported.

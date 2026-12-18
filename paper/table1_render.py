@@ -218,8 +218,9 @@ def main():
 
 FOOTNOTE_1B = """\
 The public Mouse Ovary cell-segmentation `.cloupe` (Space Ranger 4.1.0) was annotated in Loupe
-Browser {lb}: cell tracks were drawn by hand with labels chosen to break CSV files and type
-inference, two clusters were renamed, and a group was made from a filter. Each track was then
+Browser {lb}: cell tracks were created with labels chosen to break CSV files and type
+inference, cells were selected by drawing on the tissue (`New Group`), two clusters were
+renamed, and a group was made from a filter. Each track was then
 exported from Loupe Browser as CSV, and the label each front end returns was compared with
 Loupe Browser's, for every barcode, character for character. The exports were read as plain
 text, because a default CSV reader turns labels such as `NA` into missing values: pandas'
