@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Table 1b, R front end: Loupe Browser annotations vs. Loupe Browser's own export.
+# Table S3, R front end: Loupe Browser annotations vs. Loupe Browser's own export.
 #
 #   Rscript paper/table1_annotations.R      -> results/table1b_r.json
 #

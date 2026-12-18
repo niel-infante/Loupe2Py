@@ -150,7 +150,7 @@ def rows_for(py, r):
 
     def ua(d):
         tr = (d.get("user_annotations") or {}).get("celltracks") if isinstance(d, dict) else None
-        return ("none in this file; see Table 1b" if not tr else ", ".join(tr)) if tr is not None else None
+        return ("none in this file; see Supplementary Table S3" if not tr else ", ".join(tr)) if tr is not None else None
     out["User annotations (Loupe Browser cell tracks)"] = both(py, None, ua).replace(" (Python)", "")
     ni = (py or {}).get("native_image")
     out["Native image vs source image: differing pixels"] = (
@@ -250,7 +250,7 @@ def table1b():
     rp = os.path.join(C.RESULTS, "table1b_r.json")
     r = {t["export_file"]: t for t in json.load(open(rp))["tracks"]} if os.path.exists(rp) else {}
     ok = lambda t: "identical" if t and t.get("identical") else ("DIFFERS" if t else "n/a")
-    lines = [f"**Table 1b.** Loupe Browser annotations: each front end against Loupe Browser's "
+    lines = [f"**Supplementary Table S3.** Loupe Browser annotations: each front end against Loupe Browser's "
              f"own export ({py['sample']}; {py['n_barcodes']:,} cells).", "",
              "| Exported track | Labels as stored | Cells labelled | Export includes unlabelled | "
              "Python | R |", "|---|---|---|---|---|---|"]

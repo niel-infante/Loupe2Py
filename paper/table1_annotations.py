@@ -1,4 +1,4 @@
-"""Table 1b, Python front end: Loupe Browser annotations vs. Loupe Browser's own export.
+"""Table S3, Python front end: Loupe Browser annotations vs. Loupe Browser's own export.
 
     python paper/table1_annotations.py      -> results/table1b_python.json
 

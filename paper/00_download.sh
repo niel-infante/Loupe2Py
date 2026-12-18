@@ -10,7 +10,7 @@
 #   tableS1  the other public samples in Supplementary Table S1. ~21 GB.
 #   stress   Reviewer 1's 11 mm Visium HD file (9.5 GB), large-file stress test.
 #   annotated  the Mouse Ovary .cloupe annotated in Loupe Browser, with Loupe's
-#            CSV exports (Table 1b; 0.2 GB). Not deposited publicly yet: the
+#            CSV exports (Table S3; 0.2 GB). Not deposited publicly yet: the
 #            files are only checked against their checksums if present.
 #
 # Files go to $LOUPE_PAPER_DATA (default paper/data). Every file is listed in

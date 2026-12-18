@@ -30,7 +30,7 @@
   "geojson": "kidney_cellseg/official/segmented_outputs/cell_segmentations.geojson",
   "source_image": "downloads/Visium_HD_Human_Kidney_FFPE/Visium_HD_Human_Kidney_FFPE_tissue_image.btf"
  },
- "_annotated_comment": "Not a Table 1/2 column: the public Mouse Ovary cell-segmentation .cloupe (Space Ranger 4.1.0), annotated in Loupe Browser 9.1.0 with deliberately awkward labels, plus Loupe Browser's own CSV export of each track. Used by table1_annotations.py/.R (Table 1b).",
+ "_annotated_comment": "Not a Table 1/2 column: the public Mouse Ovary cell-segmentation .cloupe (Space Ranger 4.1.0), annotated in Loupe Browser 9.1.0 with deliberately awkward labels, plus Loupe Browser's own CSV export of each track. Used by table1_annotations.py/.R (Table S3).",
  "_annotated": {
   "title": "Mouse Ovary, cell segmentation, annotated in Loupe Browser 9.1.0",
   "dataset_id": "Visium_HD_3prime_Mouse_Ovary",
