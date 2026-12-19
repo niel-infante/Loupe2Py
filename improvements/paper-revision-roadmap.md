@@ -495,6 +495,11 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
 - **Methods**: versions and DOIs, exact samples, metric definitions, hardware.
 - **Deliver** a `.docx` with figures, captions and true Word tables embedded, plus separate
   high-resolution figure files, as the editor asked.
+  - **Conversion check (noted 2026-12-19):** `loupe2r.md` writes "max |Δ|" inside tables as
+    `max \|Δ\|` (escaped pipes; 15 places, in Table 1, its footnote and Table S1). Some markdown
+    viewers break the table there. In the .docx these must come out as a literal "max |Δ|"
+    inside one cell, not split the row or show the backslash. Also check: double-backtick
+    labels in Table S3, `^n^` superscript citations, and the `$\color{red}...$` markers (remove).
 - **Response letter**, point by point. Pushback is limited to:
   - R2 #6: we narrow the scope rather than extending it.
   - R2 #1: we keep archival/handoff as a secondary use case.
