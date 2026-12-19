@@ -198,7 +198,7 @@ def summarize(r):
                       + ("" if u["nan_set_equals_official_omissions"] else ", NaN set DIFFERS"))
         reg = r.get("registration")
         if isinstance(reg, dict):
-            ev.append(f"image offset {reg['max_offset_px']:.1f} px (r = {reg['pearson_r']:.3f})")
+            ev.append(f"image offset {reg['max_offset_px']:.1f} px")
         if r.get("spot_slide"):
             ss = r["spot_slide"]
             ev.append(f"grid from the {ss['type']} slide table" + (" (held-out sample)" if ss["held_out"]
@@ -271,7 +271,7 @@ def render(results):
            "CytAssist_FFPE_Human_Breast_Cancer; CytAssist 11 mm V5: CytAssist_11mm_FFPE_Human_Kidney); "
            "the other sample of each type is held out and "
            "validates the table. Image offset: max phase-correlation offset against "
-           "`tissue_hires_image.png` (3 × 3 patches), with the global Pearson r."]
+           "`tissue_hires_image.png` (3 × 3 patches), in full-resolution pixels."]
     with open(os.path.join(C.RESULTS, "tableS1.md"), "w") as f:
         f.write("\n".join(md) + "\n")
     print("\n".join(md))
