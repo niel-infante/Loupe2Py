@@ -97,19 +97,71 @@ def read_positions(path):
     return df.set_index("barcode")
 
 
-def read_official_matrix(path):
-    """Official filtered matrix as (CSC features x barcodes int64, barcodes,
-    feature_ids, feature_types), straight from the 10x HDF5 -- no scanpy
-    float32 conversion."""
+BLOCK_NNZ = 50_000_000  # official entries read per block (~0.6 GB as int64 data + indices)
+
+
+def compare_matrix(d, h5_path, block_nnz=BLOCK_NNZ):
+    """Barcode/feature sets and full-matrix equality against the official 10x
+    HDF5, read one block of barcodes at a time so that neither matrix is ever
+    copied whole: a 1.3 M-cell file (773 M nonzeros) fits on a 32 GB laptop.
+    Every barcode x feature entry is compared, as int64; results are the same
+    as comparing the two whole matrices."""
     import h5py
     import scipy.sparse
-    with h5py.File(path, "r") as f:
+    res = {}
+    with h5py.File(h5_path, "r") as f:
         g = f["matrix"]
-        shape = tuple(g["shape"][:])
-        m = scipy.sparse.csc_matrix((g["data"][:].astype(np.int64), g["indices"][:], g["indptr"][:]),
-                                    shape=shape)
         dec = lambda a: [x.decode() for x in a[:]]
-        return m, dec(g["barcodes"]), dec(g["features"]["id"]), dec(g["features"]["feature_type"])
+        obc, ofid, oftype = dec(g["barcodes"]), dec(g["features"]["id"]), dec(g["features"]["feature_type"])
+        indptr = g["indptr"][:].astype(np.int64)
+        obc_set, ofid_set, cbc_set = set(obc), set(ofid), set(d.barcodes)
+        res["barcodes"] = {"cloupe": d.n_barcodes, "official": len(obc),
+                           "set_equal": cbc_set == obc_set,
+                           "only_cloupe": len(cbc_set - obc_set),
+                           "only_official": len(obc_set - cbc_set)}
+        types = sorted(set(oftype))
+        res["feature_types_official"] = {t: oftype.count(t) for t in types}
+        cfid_set = set(d.feature_ids)
+        res["features"] = {"set_equal": cfid_set == ofid_set,
+                           "only_cloupe": sorted(cfid_set - ofid_set)[:10],
+                           "only_official": sorted(ofid_set - cfid_set)[:10],
+                           "n_only_official": len(ofid_set - cfid_set)}
+        shared_f = [x for x in d.feature_ids if x in ofid_set]
+        n_shared_bc = len(cbc_set & obc_set)
+        if not (n_shared_bc and shared_f):
+            return res
+        cf = {x: i for i, x in enumerate(d.feature_ids)}; of = {x: i for i, x in enumerate(ofid)}
+        crows = np.array([cf[x] for x in shared_f]); orows = np.array([of[x] for x in shared_f])
+        ci = {b: i for i, b in enumerate(d.barcodes)}
+        counts = d.counts.tocsc() if not scipy.sparse.isspmatrix_csc(d.counts) else d.counts
+        diff = nnz_a = nnz_b = 0
+        row_a = np.zeros(len(shared_f), dtype=np.int64); row_b = np.zeros(len(shared_f), dtype=np.int64)
+        n_off, a = len(obc), 0
+        while a < n_off:
+            b = int(np.searchsorted(indptr, indptr[a] + block_nnz, side="right")) - 1
+            b = min(max(b, a + 1), n_off)
+            lo, hi = int(indptr[a]), int(indptr[b])
+            B = scipy.sparse.csc_matrix((g["data"][lo:hi].astype(np.int64), g["indices"][lo:hi],
+                                         indptr[a:b + 1] - lo), shape=(len(ofid), b - a))
+            keep = [j for j in range(a, b) if obc[j] in ci]
+            if keep:
+                B = B[:, [j - a for j in keep]][orows, :]
+                A = counts[:, [ci[obc[j]] for j in keep]][crows, :].astype(np.int64)
+                diff += (A != B).nnz
+                nnz_a += A.nnz; nnz_b += B.nnz
+                row_a += np.asarray(A.sum(axis=1)).ravel(); row_b += np.asarray(B.sum(axis=1)).ravel()
+            a = b
+    res["matrix"] = {"shared_barcodes": n_shared_bc, "shared_features": len(shared_f),
+                     "differing_entries": int(diff), "cells_compared": n_shared_bc * len(shared_f),
+                     "nnz_cloupe": int(nnz_a), "nnz_official": int(nnz_b),
+                     "total_cloupe": int(row_a.sum()), "total_official": int(row_b.sum())}
+    per_type = {}
+    for t in types:
+        rows = [k for k, x in enumerate(shared_f) if oftype[of[x]] == t]
+        per_type[t] = {"features": len(rows),
+                       "total_cloupe": int(row_a[rows].sum()), "total_official": int(row_b[rows].sum())}
+    res["totals_per_type"] = per_type
+    return res
 
 
 def compare(cloupe_path, official_dir, version_check=False, layout_check=False):
@@ -124,37 +176,7 @@ def compare(cloupe_path, official_dir, version_check=False, layout_check=False):
 
     # ---- matrix / barcodes / features
     if off["matrix"]:
-        M, obc, ofid, oftype = read_official_matrix(off["matrix"])
-        obc_set, ofid_set, cbc_set = set(obc), set(ofid), set(d.barcodes)
-        res["barcodes"] = {"cloupe": d.n_barcodes, "official": len(obc),
-                           "set_equal": cbc_set == obc_set,
-                           "only_cloupe": len(cbc_set - obc_set),
-                           "only_official": len(obc_set - cbc_set)}
-        types = sorted(set(oftype))
-        res["feature_types_official"] = {t: oftype.count(t) for t in types}
-        cfid_set = set(d.feature_ids)
-        res["features"] = {"set_equal": cfid_set == ofid_set,
-                           "only_cloupe": sorted(cfid_set - ofid_set)[:10],
-                           "only_official": sorted(ofid_set - cfid_set)[:10],
-                           "n_only_official": len(ofid_set - cfid_set)}
-        shared_bc = [b for b in d.barcodes if b in obc_set]
-        shared_f = [f for f in d.feature_ids if f in ofid_set]
-        if shared_bc and shared_f:
-            ci = {b: i for i, b in enumerate(d.barcodes)}; oi = {b: i for i, b in enumerate(obc)}
-            cf = {f: i for i, f in enumerate(d.feature_ids)}; of = {f: i for i, f in enumerate(ofid)}
-            A = d.counts[[cf[f] for f in shared_f], :][:, [ci[b] for b in shared_bc]].astype(np.int64)
-            B = M[[of[f] for f in shared_f], :][:, [oi[b] for b in shared_bc]]
-            diff = (A != B).nnz
-            res["matrix"] = {"shared_barcodes": len(shared_bc), "shared_features": len(shared_f),
-                             "differing_entries": int(diff), "cells_compared": len(shared_bc) * len(shared_f),
-                             "nnz_cloupe": int(A.nnz), "nnz_official": int(B.nnz),
-                             "total_cloupe": int(A.sum()), "total_official": int(B.sum())}
-            per_type = {}
-            for t in types:
-                rows = [k for k, f in enumerate(shared_f) if oftype[of[f]] == t]
-                per_type[t] = {"features": len(rows),
-                               "total_cloupe": int(A[rows].sum()), "total_official": int(B[rows].sum())}
-            res["totals_per_type"] = per_type
+        res.update(compare_matrix(d, off["matrix"]))
     else:
         res["matrix"] = "n/a: no official filtered matrix found"
 

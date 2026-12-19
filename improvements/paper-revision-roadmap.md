@@ -307,7 +307,7 @@ clusterings vs official; type-aware; sums in int64).
 | HD cell segmentation, H&E | Human Kidney FFPE | 4.0.1 | **Validated**: exact, incl. polygons |
 | HD **3′** binned + cell seg | Mouse Ovary | 4.1.0 | **Validated**: exact, 10/10 clusterings |
 | HD binned, **16-bit IF**, 3 channels | Human Breast Cancer FFPE | **3.1.2** | **Validated**: exact over 663,857 bins (0 of 12.0 billion entries differ); composite image r ≥ 0.998 per plane vs official hires |
-| HD cell seg, **11 mm**, 1.3 M cells | Human Colon Cancer FF (Reviewer 1's file) | 4.1.0 | **Reads** (Python 1.5 min / 13.8 GB; R 4–5 min / 21.1 GB with polygons); stress test below; no official outputs downloaded |
+| HD cell seg, **11 mm**, 1.3 M cells | Human Colon Cancer FF (Reviewer 1's file) | 4.1.0 | **Validated** 2026-12-19 (official segmented output downloaded: 0 of 23.6 G entries differ, 10/10 clusterings, UMAP exact; block-wise matrix comparison, 9.0 GB peak). Now Python 0.7 min / 14.4 GB; R 1.7 min / 18.9 GB with polygons; stress test below |
 | HD binned, colourised IF jpg | in-house PL4 (mouse) | 4.1.0 | Validated earlier (exact) |
 | Standard Visium v1 | Adult Mouse Brain | 1.1.0 | **Refused** (format version + layout); exact except array_row/col |
 | Standard Visium v1 FFPE, 8-bit IF | Mouse Brain FFPE IF | 1.3.0 | **Refused**; same; IF composite r ≈ 0.98 |
@@ -444,6 +444,7 @@ download took ~21 min (Table 2 ~13 of them). Committed outputs: `results/*.md|ts
   - squidpy's `read.visium()` cannot read Visium HD (parquet positions); excluded and stated.
 - **Table S1**: all five Visium HD files validated (incl. 3′ and 16-bit IF); four 55 µm files refused,
   everything but grid indices exact; 11 mm reads (no official output downloaded).
+  2026-12-19: 11 mm file validated against its official output (all 12 Table S1 files now validated).
 - **Figures**: Figure 1 adds bin-scale panels at a right-side tissue edge (source `.btf` vs
   reconstruction, 8 µm outlines; pixel-identical). Figure 2 adds Space Ranger's hires column; native
   crops via `region=`, no 3.7 Gpx assembly.

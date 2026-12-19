@@ -8,7 +8,8 @@
 #   table1   CRC (8 um bins) and Kidney (cell segmentation): .cloupe files, Space
 #            Ranger outputs and source images. Tables 1-2, Figures 1-2. ~48 GB.
 #   tableS1  the other public samples in Supplementary Table S1. ~21 GB.
-#   stress   Reviewer 1's 11 mm Visium HD file (9.5 GB), large-file stress test.
+#   stress   Reviewer 1's 11 mm Visium HD file (9.5 GB) and its Space Ranger output
+#            (19 GB): large-file stress test and its Table S1 row.
 #   annotated  the Mouse Ovary .cloupe annotated in Loupe Browser, with Loupe's
 #            CSV exports (Table S3; 0.2 GB). Not deposited publicly yet: the
 #            files are only checked against their checksums if present.
@@ -116,5 +117,14 @@ if want tableS1; then
     untar "$P/$S/${S}_analysis.tar.gz" "$P/$S/official" analysis
     ln -sfn "../${S}_filtered_feature_bc_matrix.h5" "$P/$S/official/filtered_feature_bc_matrix.h5"
   done
+fi
+if want stress; then
+  # Reviewer 1's 11 mm file: Space Ranger's own output, for its Table S1 row.
+  P=$DATA/phase4
+  S=Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen
+  untar "$P/$S/${S}_segmented_outputs.tar.gz" "$P/$S/official" \
+    segmented_outputs/filtered_feature_cell_matrix.h5 segmented_outputs/analysis/clustering \
+    segmented_outputs/analysis/umap segmented_outputs/spatial/scalefactors_json.json
+  untar "$P/$S/${S}_spatial.tar.gz" "$P/$S/official" spatial
 fi
 echo "done: $DATA"

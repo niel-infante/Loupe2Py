@@ -44,7 +44,8 @@ ENTRIES = [
     ("colon_11mm", "Visium HD 11 mm, cell segmentation (1.3 M cells)",
      "Human Colon Cancer Fresh Frozen", "4.1.0",
      f"{P4}/Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen/"
-     "Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen_cloupe_cell.cloupe", None),
+     "Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen_cloupe_cell.cloupe",
+     f"{P4}/Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen/official"),
     ("v1_brain", "Visium v1, 55 µm spots, H&E", "Adult Mouse Brain", "1.1.0",
      f"{P4}/V1_Adult_Mouse_Brain/V1_Adult_Mouse_Brain_cloupe.cloupe", f"{P4}/V1_Adult_Mouse_Brain/official"),
     ("v1_ffpe_if", "Visium v1 FFPE, 55 µm spots, IF", "Mouse Brain FFPE IF", "1.3.0",
@@ -217,7 +218,12 @@ def summarize(r):
 def main(argv):
     if "--render" in argv:
         with open(os.path.join(C.RESULTS, "tableS1.json")) as f:
-            render(json.load(f))
+            results = json.load(f)
+        for r in results:
+            if "error" not in r:
+                r["summary"] = summarize(r)
+        C.write_json(results, "tableS1.json")
+        render(results)
         return
     keys = set(argv) or None
     results = []
@@ -237,6 +243,15 @@ def main(argv):
         r["summary"] = summarize(r) if "error" not in r else {"status": "error", "evidence": [r["error"]]}
         print(f"   {r['summary']['status']}: {'; '.join(r['summary']['evidence'])}", flush=True)
         results.append(r)
+    if keys:
+        # Re-running some samples: keep the others' results, in table order.
+        old = os.path.join(C.RESULTS, "tableS1.json")
+        prev = {r["key"]: r for r in json.load(open(old))} if os.path.exists(old) else {}
+        prev.update({r["key"]: r for r in results})
+        results = [prev[e[0]] for e in ENTRIES if e[0] in prev]
+    for r in results:  # every row's evidence text from the current code
+        if "error" not in r:
+            r["summary"] = summarize(r)
     C.write_json(results, "tableS1.json")
     render(results)
 

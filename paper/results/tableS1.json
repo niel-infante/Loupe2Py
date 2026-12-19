@@ -215,7 +215,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 3.6 px (r = 0.994)"
+    "image offset 3.6 px"
    ]
   }
  },
@@ -421,7 +421,7 @@
     "matrix 0 of 2,684,551,392 entries differ",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 1.8 px (r = 0.995)"
+    "image offset 1.8 px"
    ]
   }
  },
@@ -641,7 +641,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 0.0 px (r = 1.000)"
+    "image offset 0.0 px"
    ]
   }
  },
@@ -849,7 +849,7 @@
     "matrix 0 of 962,222,976 entries differ",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 0.0 px (r = 1.000)"
+    "image offset 0.0 px"
    ]
   }
  },
@@ -1069,7 +1069,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 3.2 px (r = 0.992)"
+    "image offset 3.2 px"
    ]
   }
  },
@@ -1131,9 +1131,154 @@
    "sampled": 2000
   },
   "refused_by": [],
+  "concordance": {
+   "cloupe": "Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen_cloupe_cell.cloupe",
+   "official_files": {
+    "matrix": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen/official/segmented_outputs/filtered_feature_cell_matrix.h5",
+    "positions": null,
+    "scalefactors": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen/official/segmented_outputs/spatial/scalefactors_json.json",
+    "umap": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen/official/segmented_outputs/analysis/umap/gene_expression_2_components/projection.csv",
+    "clustering_dir": "/Users/niel/Projects/CrossLab/Visium/Loupe2R_paper_validation/phase4/Visium_HD_11mm_Human_Colon_Cancer_Fresh_Frozen/official/segmented_outputs/analysis/clustering"
+   },
+   "format_warnings": [],
+   "layout": "visium_hd_cells",
+   "feature_types_cloupe": {
+    "Gene Expression": 18085
+   },
+   "n_barcodes": 1302549,
+   "n_features": 18085,
+   "barcodes": {
+    "cloupe": 1302549,
+    "official": 1302549,
+    "set_equal": true,
+    "only_cloupe": 0,
+    "only_official": 0
+   },
+   "feature_types_official": {
+    "Gene Expression": 18085
+   },
+   "features": {
+    "set_equal": true,
+    "only_cloupe": [],
+    "only_official": [],
+    "n_only_official": 0
+   },
+   "matrix": {
+    "shared_barcodes": 1302549,
+    "shared_features": 18085,
+    "differing_entries": 0,
+    "cells_compared": 23556598665,
+    "nnz_cloupe": 770853167,
+    "nnz_official": 770853167,
+    "total_cloupe": 1016586701,
+    "total_official": 1016586701
+   },
+   "totals_per_type": {
+    "Gene Expression": {
+     "features": 18085,
+     "total_cloupe": 1016586701,
+     "total_official": 1016586701
+    }
+   },
+   "positions": "n/a: no official positions file (cell segmentation has none)",
+   "spot_diameter": {
+    "cloupe": 36.5398083183045,
+    "official": null,
+    "cloupe_mpp": 0.27367412310673045,
+    "official_mpp": 0.27367412310673045,
+    "official_bin_size_um": null
+   },
+   "umap": {
+    "compared_embedding": "UMAP",
+    "official_rows": 1302528,
+    "max_abs_diff": 1.7763568394002505e-15,
+    "nan_rows_cloupe": 21,
+    "nan_set_equals_official_omissions": true
+   },
+   "clusters": {
+    "gene_expression_graphclust": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_10_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_2_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_3_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_4_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_5_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_6_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_7_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_8_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    },
+    "gene_expression_kmeans_9_clusters": {
+     "compared": 1302528,
+     "labels_identical": true,
+     "unassigned_cloupe": 21
+    }
+   }
+  },
+  "concordance_s": 129.4,
+  "registration": {
+   "official_hires_size": [
+    6000,
+    4007
+   ],
+   "native_size": [
+    66699,
+    44544
+   ],
+   "hires_scalef_json": 0.08995637,
+   "rendered_size": [
+    6000,
+    4007
+   ],
+   "patches_used": 8,
+   "patches_total": 9,
+   "microns_per_pixel": 0.27367412310673045,
+   "pearson_r": 0.9873962531087694,
+   "max_offset_px": 2.7698249967626505,
+   "max_offset_um": 0.7580294271481208
+  },
   "summary": {
-   "status": "reads (no official output compared)",
-   "evidence": []
+   "status": "validated",
+   "evidence": [
+    "barcodes identical (1,302,549)",
+    "matrix 0 of 23,556,598,665 entries differ",
+    "clusterings 10/10 identical",
+    "UMAP max |\u0394| 2e-15",
+    "image offset 2.8 px"
+   ]
   }
  },
  {
@@ -1358,7 +1503,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 5e-07",
-    "image offset 0.4 px (r = 0.996)",
+    "image offset 0.4 px",
     "grid from the v1 slide table (built from this sample)"
    ]
   }
@@ -1585,7 +1730,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 5e-07",
-    "image offset 2.0 px (r = 0.983)",
+    "image offset 2.0 px",
     "grid from the v1 slide table (held-out sample)"
    ]
   }
@@ -1812,7 +1957,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 2.4 px (r = 0.987)",
+    "image offset 2.4 px",
     "grid from the v4 slide table (built from this sample)"
    ]
   }
@@ -2107,7 +2252,7 @@
     "array indices exact",
     "clusterings 20/20 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 1.2 px (r = 0.996)",
+    "image offset 1.2 px",
     "grid from the v4 slide table (held-out sample)"
    ]
   }
@@ -2334,7 +2479,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 10.7 px (r = 0.989)",
+    "image offset 10.7 px",
     "grid from the v5 slide table (built from this sample)"
    ]
   }
@@ -2561,7 +2706,7 @@
     "array indices exact",
     "clusterings 10/10 identical",
     "UMAP max |\u0394| 2e-15",
-    "image offset 2.0 px (r = 0.997)",
+    "image offset 2.0 px",
     "grid from the v5 slide table (held-out sample)"
    ]
   }
