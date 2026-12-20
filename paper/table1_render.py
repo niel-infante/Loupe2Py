@@ -2,8 +2,8 @@
 
     python paper/table1_render.py     -> results/table1.md, results/table1.tsv
 
-Each cell states the value once when both front ends agree ("both") and
-both values when they do not, so a disagreement cannot hide.
+Each cell states the value once when both front ends agree and
+both values, each named, when they do not, so a disagreement cannot hide.
 """
 import csv
 import json
@@ -18,7 +18,7 @@ Both front ends were run with default arguments: loupe2py `cloupe_to_anndata()` 
 `cloupe_to_spatialdata()`) and Loupe2R `cloupe_to_seurat()`. Each was compared with the official
 Space Ranger output of the same run, read independently: the 10x HDF5 matrix (h5py, int64 /
 `Seurat::Read10X_h5`), `tissue_positions.parquet` (pandas / arrow), `cell_segmentations.geojson`
-(json + shapely / sf + GEOS), and `analysis/` CSVs. "Both" means Python and R gave the same value.
+(json + shapely / sf + GEOS), and `analysis/` CSVs. Every value applies to both Loupe2R and Loupe2Py unless a front end is named.
 **Barcodes, features:** set equality with the official filtered matrix; features also in the same
 order. **Count matrix:** entries that differ, over every barcode × feature after aligning by
 barcode and feature ID. **Grid indices:** `array_row`/`array_col` equal to the official ones;
@@ -58,7 +58,7 @@ def both(py, r, fmt):
     a = fmt(py) if py is not None else None
     b = fmt(r) if r is not None else None
     if a is not None and b is not None:
-        return f"{a} (both)" if a == b else f"Python: {a}; R: {b}"
+        return a if a == b else f"Python: {a}; R: {b}"
     if a is not None:
         return f"{a} (Python)"
     return f"{b} (R)" if b is not None else "n/a"
